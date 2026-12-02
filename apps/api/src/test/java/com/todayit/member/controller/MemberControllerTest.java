@@ -482,15 +482,13 @@ class MemberControllerTest {
             LocalDateTime.of(2026, 11, 24, 12, 0));
     PageResult<MyCourseCardResult> pageResult = new PageResult<>(List.of(card), 0, 20, 1L);
 
-    when(memberCourseQueryService.findMyCourses(
-            "member-1", CourseStatus.ACTIVE, 0, 20, MyCourseSort.LATEST))
+    when(memberCourseQueryService.findMyCourses("member-1", 0, 20, MyCourseSort.LATEST))
         .thenReturn(pageResult);
 
     // when
     ResultActions response =
         mockMvc.perform(
             get("/api/v1/members/me/courses")
-                .param("status", "ACTIVE")
                 .param("page", "0")
                 .param("sort", "LATEST")
                 .principal(new UsernamePasswordAuthenticationToken("member-1", null)));
@@ -515,8 +513,7 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.totalElements").value(1))
         .andExpect(jsonPath("$.data.totalPages").value(1));
 
-    verify(memberCourseQueryService)
-        .findMyCourses("member-1", CourseStatus.ACTIVE, 0, 20, MyCourseSort.LATEST);
+    verify(memberCourseQueryService).findMyCourses("member-1", 0, 20, MyCourseSort.LATEST);
   }
 
   @Test

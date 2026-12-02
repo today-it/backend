@@ -173,15 +173,15 @@ class CourseQueryServiceTest {
     CourseQueryService service = new CourseQueryService(courseRepository, courseScrapRepository);
     PageRequest pageRequest = PageRequest.of(0, 20);
     Page<Course> expectedPage = new PageImpl<>(List.of(course), pageRequest, 1);
-    when(courseRepository.findByMemberIdAndStatus("member-1", CourseStatus.ACTIVE, pageRequest))
+    when(courseRepository.findPublicActiveByMemberId("member-1", pageRequest))
         .thenReturn(expectedPage);
 
     // when
-    Page<Course> result = service.findMyCourses("member-1", CourseStatus.ACTIVE, pageRequest);
+    Page<Course> result = service.findMyCourses("member-1", pageRequest);
 
     // then
     assertThat(result).isEqualTo(expectedPage);
-    verify(courseRepository).findByMemberIdAndStatus("member-1", CourseStatus.ACTIVE, pageRequest);
+    verify(courseRepository).findPublicActiveByMemberId("member-1", pageRequest);
   }
 
   @Test

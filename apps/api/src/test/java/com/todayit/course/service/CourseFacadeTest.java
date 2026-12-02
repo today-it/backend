@@ -601,8 +601,7 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
     addPlace(course, 10, 1, 30);
 
-    when(courseQueryService.findMyCourses(
-            eq("member-1"), eq(CourseStatus.ACTIVE), any(PageRequest.class)))
+    when(courseQueryService.findMyCourses(eq("member-1"), any(PageRequest.class)))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
     when(placeCourseQueryService.findPlacesByIds(List.of(10)))
         .thenReturn(
@@ -623,7 +622,7 @@ class CourseFacadeTest {
 
     // when
     PageResult<MyCourseCardResult> result =
-        facade.findMyCourses("member-1", CourseStatus.ACTIVE, 0, 20, MyCourseSort.LATEST);
+        facade.findMyCourses("member-1", 0, 20, MyCourseSort.LATEST);
 
     // then
     assertThat(result.totalElements()).isEqualTo(1L);

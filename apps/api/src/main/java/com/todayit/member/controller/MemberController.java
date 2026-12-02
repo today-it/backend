@@ -4,7 +4,6 @@ import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.pagination.PaginationValidator;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.course.dto.response.MyCourseCardResponse;
-import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.service.MemberCourseQueryService;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.MyCourseSort;
@@ -179,9 +178,8 @@ public class MemberController implements MemberApiDocs {
   }
 
   /**
-   * 인증된 회원이 작성한 코스를 상태별로 조회합니다.
+   * 인증된 회원이 작성한 확정·공개 코스를 조회합니다.
    *
-   * @param status 코스 상태 필터
    * @param page 페이지 번호
    * @param sort 정렬 기준
    * @param authentication 인증된 회원 정보
@@ -190,7 +188,6 @@ public class MemberController implements MemberApiDocs {
   @Override
   @GetMapping("/me/courses")
   public ResponseEntity<CommonResponse<PageResponse<MyCourseCardResponse>>> findMyCourses(
-      @RequestParam(required = false) CourseStatus status,
       @RequestParam(defaultValue = "" + DEFAULT_PAGE) int page,
       @RequestParam(defaultValue = "LATEST") MyCourseSort sort,
       Authentication authentication) {
@@ -199,7 +196,7 @@ public class MemberController implements MemberApiDocs {
         CommonResponse.success(
             PageResponse.from(
                 memberCourseQueryService.findMyCourses(
-                    authentication.getName(), status, page, DEFAULT_SIZE, sort),
+                    authentication.getName(), page, DEFAULT_SIZE, sort),
                 MyCourseCardResponse::from)));
   }
 

@@ -5,7 +5,6 @@ import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.common.response.ErrorResponse;
 import com.todayit.course.dto.response.MyCourseCardResponse;
-import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.member.dto.request.MemberProfileRequest;
@@ -611,7 +610,6 @@ public interface MemberApiDocs {
   /**
    * 인증된 회원이 작성한 코스 목록을 조회합니다.
    *
-   * @param status 코스 상태 필터 (선택)
    * @param page 페이지 번호 (기본값 0)
    * @param sort 정렬 기준 (기본값 LATEST)
    * @param authentication 인증된 회원 정보
@@ -623,7 +621,7 @@ public interface MemberApiDocs {
           """
           로그인한 회원이 작성한 코스 목록을 조회합니다.
 
-          - `status`: `DRAFT`(임시저장), `ACTIVE`(확정) 중 선택할 수 있으며 생략 시 삭제되지 않은 모든 코스를 조회합니다.
+          삭제되지 않은 확정·공개 코스만 조회하며 임시저장·비공개 코스는 목록과 전체 건수에서 제외합니다.
           - `page`: 페이지 번호 (0부터 시작, 기본값 `0`, 페이지 크기는 `20` 고정)
           - `sort`: 정렬 기준 (`LATEST`: 최신순, `OLDEST`: 오래된순, 기본값 `LATEST`)
           """,
@@ -663,18 +661,6 @@ public interface MemberApiDocs {
                             "{\"success\":false,\"code\":\"AUTHENTICATION_REQUIRED\",\"message\":\"인증이 필요합니다.\"}")))
   })
   ResponseEntity<CommonResponse<PageResponse<MyCourseCardResponse>>> findMyCourses(
-      @Parameter(
-              description =
-                  """
-                  코스 상태 필터입니다.
-
-                  - 생략하면 삭제되지 않은 전체 코스를 조회합니다.
-                  - `DRAFT`: 임시저장 코스만 조회
-                  - `ACTIVE`: 확정된 코스만 조회
-                  """,
-              example = "ACTIVE",
-              schema = @Schema(allowableValues = {"DRAFT", "ACTIVE"}))
-          CourseStatus status,
       @Parameter(
               description =
                   """

@@ -203,17 +203,16 @@ public class CourseQueryService implements CoursePlaceQueryService {
   }
 
   /**
-   * 회원이 작성한 삭제되지 않은 코스를 상태 조건 및 페이징에 맞게 조회합니다.
+   * 회원이 작성한 삭제되지 않은 확정·공개 코스를 페이징에 맞게 조회합니다.
    *
    * @param memberId 회원 식별자
-   * @param status 코스 상태 필터, null이면 DELETED 제외 전체 조회
    * @param pageable 페이징 및 정렬 조건
    * @return 코스 엔티티 페이지
    */
   @Transactional(readOnly = true)
-  public Page<Course> findMyCourses(String memberId, CourseStatus status, Pageable pageable) {
-    LOG.info("내 코스 엔티티 목록 조회: status={}, pageable={}", status, pageable);
-    return courseRepository.findByMemberIdAndStatus(memberId, status, pageable);
+  public Page<Course> findMyCourses(String memberId, Pageable pageable) {
+    LOG.info("내 코스 엔티티 목록 조회: pageable={}", pageable);
+    return courseRepository.findPublicActiveByMemberId(memberId, pageable);
   }
 
   /**

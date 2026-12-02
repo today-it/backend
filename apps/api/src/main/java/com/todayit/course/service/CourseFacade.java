@@ -497,7 +497,6 @@ public class CourseFacade implements MemberCourseQueryService {
    * 회원이 작성한 코스 목록을 조건에 맞게 페이지 단위로 조회하고 카드 모델로 조립합니다.
    *
    * @param memberId 인증된 회원 식별자
-   * @param status 코스 상태 필터, null이면 전체(DELETED 제외) 조회
    * @param page 페이지 번호 (0부터 시작)
    * @param size 페이지 크기 (1 이상)
    * @param sort 정렬 기준 (LATEST 또는 OLDEST)
@@ -506,23 +505,18 @@ public class CourseFacade implements MemberCourseQueryService {
   @Override
   @Transactional(readOnly = true)
   public PageResult<MyCourseCardResult> findMyCourses(
-      String memberId, CourseStatus status, int page, int size, MyCourseSort sort) {
+      String memberId, int page, int size, MyCourseSort sort) {
     Sort order =
         sort == MyCourseSort.OLDEST
             ? Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("courseId"))
             : Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("courseId"));
 
     Page<Course> coursePage =
-        courseQueryService.findMyCourses(memberId, status, PageRequest.of(page, size, order));
+        courseQueryService.findMyCourses(memberId, PageRequest.of(page, size, order));
     List<Course> courses = coursePage.getContent();
 
     if (courses.isEmpty()) {
-      LOG.info(
-          "내 코스 목록 조회 완료: status={}, page={}, size={}, sort={}, resultCount=0",
-          status,
-          page,
-          size,
-          sort);
+      LOG.info("내 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount=0", page, size, sort);
       return new PageResult<>(
           List.of(), coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
     }
@@ -530,8 +524,7 @@ public class CourseFacade implements MemberCourseQueryService {
     List<MyCourseCardResult> cardList = toMyCourseCardResults(courses);
 
     LOG.info(
-        "내 코스 목록 조회 완료: status={}, page={}, size={}, sort={}, resultCount={}",
-        status,
+        "내 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount={}",
         page,
         size,
         sort,

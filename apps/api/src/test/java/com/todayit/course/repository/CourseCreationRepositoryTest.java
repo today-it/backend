@@ -38,6 +38,57 @@ import org.springframework.test.util.ReflectionTestUtils;
 @EntityScan({"com.todayit.course.entity", "com.todayit.region.entity"})
 @Import(CourseCreationRepositoryTest.RepositoryConfiguration.class)
 class CourseCreationRepositoryTest {
+  @Test
+  @DisplayName("내 코스 목록과 전체 건수에는 본인의 확정·공개 코스만 포함한다")
+  void excludesOwnDraftsFromMyCoursesAndTotalCount() {
+    // given
+    LocalDateTime now = LocalDateTime.of(2026, 12, 2, 10, 0);
+    for (CourseStatus status : CourseStatus.values()) {
+      for (CourseVisibility visibility : CourseVisibility.values()) {
+        Course course =
+            Course.createDraft(
+                "member-1",
+                status.name() + visibility.name(),
+                CourseTransport.CAR,
+                now,
+                now.plusHours(2),
+                List.of(),
+                now);
+        ReflectionTestUtils.setField(course, "status", status);
+        ReflectionTestUtils.setField(course, "visibility", visibility);
+        courses.save(course);
+      }
+    }
+    Course deleted =
+        Course.createDraft(
+            "member-1", "삭제된 확정 코스", CourseTransport.CAR, now, now.plusHours(2), List.of(), now);
+    ReflectionTestUtils.setField(deleted, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(deleted, "deletedAt", now);
+    courses.save(deleted);
+    Course other =
+        Course.createDraft(
+            "member-2", "다른 회원 코스", CourseTransport.CAR, now, now.plusHours(2), List.of(), now);
+    ReflectionTestUtils.setField(other, "status", CourseStatus.ACTIVE);
+    courses.saveAndFlush(other);
+    entities.clear();
+    PageRequest pageable = PageRequest.of(0, 1, Sort.by("courseId"));
+
+    // when
+    Page<Course> first = courses.findPublicActiveByMemberId("member-1", pageable);
+    Page<Course> second = courses.findPublicActiveByMemberId("member-1", pageable.next());
+    // then
+    assertThat(first.getTotalElements()).isEqualTo(1);
+    assertThat(first.getContent())
+        .singleElement()
+        .satisfies(
+            course -> {
+              assertThat(course.getStatus()).isEqualTo(CourseStatus.ACTIVE);
+              assertThat(course.getVisibility()).isEqualTo(CourseVisibility.PUBLIC);
+            });
+    assertThat(second.getTotalElements()).isEqualTo(1);
+    assertThat(second.getContent()).isEmpty();
+  }
+
   @TestConfiguration(proxyBeanMethods = false)
   @EnableJpaRepositories(basePackageClasses = CourseRepository.class)
   static class RepositoryConfiguration {}
