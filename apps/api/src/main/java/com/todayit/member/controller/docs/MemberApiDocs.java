@@ -616,7 +616,7 @@ public interface MemberApiDocs {
    * @return 내 코스 카드 목록과 페이지 정보
    */
   @Operation(
-      summary = "내 코스 목록 조회",
+      summary = "내 코스 조회",
       description =
           """
           로그인한 회원이 작성한 코스 목록을 조회합니다.
