@@ -13,6 +13,7 @@ import com.todayit.course.service.model.CourseDurationFilter;
 import com.todayit.course.service.model.CourseResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
+import com.todayit.course.service.model.MyCourseSort;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -234,6 +235,31 @@ public class CourseQueryService implements CoursePlaceQueryService {
             : courseScrapRepository.findScrappedCoursesLatest(memberId, pageable);
     LOG.info(
         "스크랩 코스 엔티티 목록 조회: page={}, size={}, sort={}, resultCount={}",
+        page,
+        size,
+        sort,
+        coursePage.getNumberOfElements());
+    return coursePage;
+  }
+
+  /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 정렬 기준 및 페이징에 맞게 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param page 페이지 번호
+   * @param size 페이지 크기
+   * @param sort 임시저장 코스 정렬 기준 (LATEST 또는 OLDEST)
+   * @return 임시저장 코스 엔티티 페이지
+   */
+  @Transactional(readOnly = true)
+  public Page<Course> findDraftCourses(String memberId, int page, int size, MyCourseSort sort) {
+    Pageable pageable = PageRequest.of(page, size);
+    Page<Course> coursePage =
+        sort == MyCourseSort.OLDEST
+            ? courseRepository.findDraftsByMemberIdOldest(memberId, pageable)
+            : courseRepository.findDraftsByMemberIdLatest(memberId, pageable);
+    LOG.info(
+        "임시저장 코스 엔티티 목록 조회: page={}, size={}, sort={}, resultCount={}",
         page,
         size,
         sort,

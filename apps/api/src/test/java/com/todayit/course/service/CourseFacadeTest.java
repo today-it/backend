@@ -1,6 +1,7 @@
 package com.todayit.course.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -37,6 +38,7 @@ import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
@@ -718,5 +720,90 @@ class CourseFacadeTest {
     // then
     assertThat(result).isEqualTo(expected);
     verify(courses).updateCourseTransport("member-1", 1, CourseTransport.WALKING);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 장소 순서, 썸네일, 지역 요약을 조합하여 반환한다")
+  void findsDraftCoursesSuccessfully() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 9, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 9, 30);
+    Course draft = Course.createDraft("member-1", null, null, null, null, List.of(), createdAt);
+    ReflectionTestUtils.setField(draft, "courseId", 10);
+    ReflectionTestUtils.setField(draft, "updatedAt", updatedAt);
+    CoursePlace secondPlace = CoursePlace.create(draft, 20, 2, null);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 202);
+    CoursePlace firstPlace = CoursePlace.create(draft, 10, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 201);
+    draft.getCoursePlaces().add(secondPlace);
+    draft.getCoursePlaces().add(firstPlace);
+    draft.getRegions().add(RegionCourse.create(draft, 100));
+
+    PageRequest pageable = PageRequest.of(0, 20);
+    when(courseQueryService.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST))
+        .thenReturn(new PageImpl<>(List.of(draft), pageable, 1));
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
+        .thenReturn(
+            Map.of(
+                10,
+                new CoursePlaceItem(
+                    10,
+                    "첫 번째 장소",
+                    "CAFE_DESSERT",
+                    "서울특별시 종로구 1",
+                    new BigDecimal("37.58"),
+                    new BigDecimal("126.98"),
+                    "https://example.com/first.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "두 번째 장소",
+                    "RESTAURANT",
+                    "서울특별시 종로구 2",
+                    new BigDecimal("37.59"),
+                    new BigDecimal("126.99"),
+                    "https://example.com/second.jpg")));
+    when(regions.getRegionSummary(List.of(100)))
+        .thenReturn(new RegionSummaryResult("11", "서울특별시", "110", "종로구"));
+
+    // when
+    PageResult<DraftCourseCardResult> result =
+        facade.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+
+    // then
+    assertThat(result.totalElements()).isEqualTo(1L);
+    assertThat(result.content()).hasSize(1);
+    DraftCourseCardResult card = result.content().getFirst();
+    assertThat(card.courseId()).isEqualTo(10);
+    assertThat(card.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(card.thumbnailUrl()).isEqualTo("https://example.com/first.jpg");
+    assertThat(card.transport()).isNull();
+    assertThat(card.startAt()).isNull();
+    assertThat(card.endAt()).isNull();
+    assertThat(card.region()).isEqualTo(new RegionSummaryResult("11", "서울특별시", "110", "종로구"));
+    assertThat(card.placeCount()).isEqualTo(2);
+    assertThat(card.places())
+        .extracting("coursePlaceId", "order", "stayMinutes")
+        .containsExactly(tuple(201, 1, 30), tuple(202, 2, null));
+    assertThat(card.createdAt()).isEqualTo(createdAt);
+    assertThat(card.updatedAt()).isEqualTo(updatedAt);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스가 없으면 장소 및 지역 조회를 호출하지 않고 빈 페이지를 반환한다")
+  void returnsEmptyDraftCoursesWithoutExtraQueries() {
+    // given
+    PageRequest pageable = PageRequest.of(0, 20);
+    when(courseQueryService.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST))
+        .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+    // when
+    PageResult<DraftCourseCardResult> result =
+        facade.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+
+    // then
+    assertThat(result.content()).isEmpty();
+    assertThat(result.totalElements()).isZero();
+    verifyNoInteractions(placeCourseQueryService, regions, courseReactionQueryService);
   }
 }

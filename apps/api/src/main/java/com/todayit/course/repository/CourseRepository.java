@@ -209,6 +209,48 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   Page<Course> findPublicActiveByMemberId(@Param("memberId") String memberId, Pageable pageable);
 
   /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 최근 수정·생성순으로 페이지 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param pageable 페이징 조건
+   * @return 임시저장 코스 페이지
+   */
+  @Query(
+      value =
+          "select course from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null "
+              + "order by coalesce(course.updatedAt, course.createdAt) desc, course.courseId desc",
+      countQuery =
+          "select count(course) from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null")
+  Page<Course> findDraftsByMemberIdLatest(@Param("memberId") String memberId, Pageable pageable);
+
+  /**
+   * 회원이 작성한 삭제되지 않은 임시저장(DRAFT) 코스를 오래된 수정·생성순으로 페이지 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @param pageable 페이징 조건
+   * @return 임시저장 코스 페이지
+   */
+  @Query(
+      value =
+          "select course from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null "
+              + "order by coalesce(course.updatedAt, course.createdAt) asc, course.courseId asc",
+      countQuery =
+          "select count(course) from Course course "
+              + "where course.memberId = :memberId "
+              + "and course.status = com.todayit.course.entity.CourseStatus.DRAFT "
+              + "and course.deletedAt is null")
+  Page<Course> findDraftsByMemberIdOldest(@Param("memberId") String memberId, Pageable pageable);
+
+  /**
    * 코스의 공개 범위를 변경합니다.
    *
    * @param courseId 코스 식별자

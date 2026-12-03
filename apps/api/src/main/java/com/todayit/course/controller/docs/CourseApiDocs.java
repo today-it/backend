@@ -20,12 +20,14 @@ import com.todayit.course.dto.response.CourseDetailResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
+import com.todayit.course.dto.response.DraftCourseCardResponse;
 import com.todayit.course.dto.response.RecommendedCoursesResponse;
 import com.todayit.course.dto.response.RemoveCoursePlaceResponse;
 import com.todayit.course.dto.response.UpdateCourseConditionsResponse;
 import com.todayit.course.dto.response.UpdateCoursePlaceOrdersResponse;
 import com.todayit.course.dto.response.UpdateCourseTransportResponse;
 import com.todayit.course.dto.response.UpdateCourseVisibilityResponse;
+import com.todayit.course.service.model.MyCourseSort;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -1641,5 +1643,136 @@ public interface CourseApiDocs {
   })
   CommonResponse<RecommendedCoursesResponse> recommend(
       @ParameterObject CourseRecommendationRequest request,
+      @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 인증된 회원이 작성한 임시저장(DRAFT) 코스 목록을 조회합니다.
+   *
+   * @param page 페이지 번호 (0부터 시작, 기본값 0)
+   * @param size 페이지 크기 (1 이상, 기본값 20)
+   * @param sort 정렬 기준 (LATEST 또는 OLDEST, 기본값 LATEST)
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 코스 카드 페이지 응답
+   */
+  @Operation(
+      summary = "임시저장 코스 목록 조회",
+      description =
+          """
+          로그인한 회원이 작성한 삭제되지 않은 임시저장(`DRAFT`) 코스 목록을 페이지 단위로 조회합니다.
+
+          - 작성자 본인의 임시저장(`DRAFT`) 코스만 조회하며, 확정(`ACTIVE`)·삭제된 코스는 제외합니다.
+          - 확정 전 AI 생성 결과(`title`, `themes`, `courseSummary`, `beforeVisit`)와 공개 범위(`visibility`)는 응답에 포함하지 않습니다.
+          - `sort`는 최근 수정·생성 시각 기준 `LATEST`(최신순, 기본값) 또는 `OLDEST`(오래된순)를 지원합니다.
+          - `page`는 0부터 시작하며, `size`는 1 이상의 정수를 입력합니다(기본값 20).
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "임시저장 코스 목록 조회 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "content": [
+                                  {
+                                    "courseId": 10,
+                                    "status": "DRAFT",
+                                    "thumbnailUrl": "https://example.com/images/place-1.jpg",
+                                    "region": {
+                                      "sidoCode": "11",
+                                      "sidoName": "서울특별시",
+                                      "sigunguCode": "110",
+                                      "sigunguName": "종로구"
+                                    },
+                                    "transport": "WALKING",
+                                    "startAt": "2026-12-01T10:00:00",
+                                    "endAt": "2026-12-01T14:00:00",
+                                    "placeCount": 2,
+                                    "places": [
+                                      {
+                                        "coursePlaceId": 101,
+                                        "placeId": 10,
+                                        "name": "블루보틀 삼청",
+                                        "category": "CAFE_DESSERT",
+                                        "address": "서울특별시 종로구 북촌로 5길",
+                                        "latitude": 37.58123400,
+                                        "longitude": 126.98123400,
+                                        "imageUrl": "https://example.com/images/place-1.jpg",
+                                        "order": 1,
+                                        "stayMinutes": 30
+                                      }
+                                    ],
+                                    "createdAt": "2026-12-01T09:00:00",
+                                    "updatedAt": "2026-12-01T09:30:00"
+                                  }
+                                ],
+                                "page": 0,
+                                "size": 20,
+                                "totalElements": 1,
+                                "totalPages": 1
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "페이지 또는 정렬 조회 조건 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "잘못된 페이지 조건",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_PAGINATION","message":"페이지 번호는 0 이상, 크기는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "잘못된 정렬 기준",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_REQUEST","message":"요청값이 올바르지 않습니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "인증 정보가 없거나 유효하지 않은 경우",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<PageResponse<DraftCourseCardResponse>>> findDraftCourses(
+      @Parameter(description = "페이지 번호 (0부터 시작)", example = "0") int page,
+      @Parameter(description = "페이지 크기 (1 이상)", example = "20") int size,
+      @Parameter(description = "정렬 기준 (LATEST: 최신순, OLDEST: 오래된순)", example = "LATEST")
+          MyCourseSort sort,
       @Parameter(hidden = true) Authentication authentication);
 }

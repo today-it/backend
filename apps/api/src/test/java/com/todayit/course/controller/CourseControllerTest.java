@@ -37,6 +37,8 @@ import com.todayit.course.service.model.CoursePlaceDetailResult;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CourseSort;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
+import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
@@ -1907,6 +1909,165 @@ class CourseControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("EXCEEDED_SIGUNGU_LIMIT"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("인증된 회원의 임시저장 코스 목록을 기본 페이지(0), 크기(20), 정렬(LATEST)로 조회한다")
+  void findsDraftCoursesWithDefaultParameters() throws Exception {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 9, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 9, 30);
+    LocalDateTime startAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime endAt = LocalDateTime.of(2026, 12, 1, 14, 0);
+    CoursePlaceDetailResult place =
+        new CoursePlaceDetailResult(
+            101,
+            10,
+            "블루보틀 삼청",
+            "CAFE_DESSERT",
+            "서울특별시 종로구 북촌로 5길",
+            new BigDecimal("37.58123400"),
+            new BigDecimal("126.98123400"),
+            "https://example.com/images/place-1.jpg",
+            1,
+            30);
+    DraftCourseCardResult draft =
+        new DraftCourseCardResult(
+            10,
+            CourseStatus.DRAFT,
+            "https://example.com/images/place-1.jpg",
+            new RegionSummaryResult("11", "서울특별시", "110", "종로구"),
+            CourseTransport.WALKING,
+            startAt,
+            endAt,
+            1,
+            List.of(place),
+            createdAt,
+            updatedAt);
+    when(courseFacade.findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST))
+        .thenReturn(new PageResult<>(List.of(draft), 0, 20, 1L));
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.content.length()").value(1))
+        .andExpect(jsonPath("$.data.content[0].courseId").value(10))
+        .andExpect(jsonPath("$.data.content[0].status").value("DRAFT"))
+        .andExpect(
+            jsonPath("$.data.content[0].thumbnailUrl")
+                .value("https://example.com/images/place-1.jpg"))
+        .andExpect(jsonPath("$.data.content[0].region.sidoCode").value("11"))
+        .andExpect(jsonPath("$.data.content[0].region.sigunguName").value("종로구"))
+        .andExpect(jsonPath("$.data.content[0].transport").value("WALKING"))
+        .andExpect(jsonPath("$.data.content[0].placeCount").value(1))
+        .andExpect(jsonPath("$.data.content[0].places[0].coursePlaceId").value(101))
+        .andExpect(jsonPath("$.data.content[0].places[0].stayMinutes").value(30))
+        .andExpect(jsonPath("$.data.content[0].title").doesNotExist())
+        .andExpect(jsonPath("$.data.content[0].themes").doesNotExist())
+        .andExpect(jsonPath("$.data.content[0].courseSummary").doesNotExist())
+        .andExpect(jsonPath("$.data.content[0].beforeVisit").doesNotExist())
+        .andExpect(jsonPath("$.data.content[0].visibility").doesNotExist())
+        .andExpect(jsonPath("$.data.page").value(0))
+        .andExpect(jsonPath("$.data.size").value(20))
+        .andExpect(jsonPath("$.data.totalElements").value(1))
+        .andExpect(jsonPath("$.data.totalPages").value(1));
+    verify(courseFacade).findDraftCourses("member-1", 0, 20, MyCourseSort.LATEST);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 지정한 page, size, sort를 Facade에 그대로 전달한다")
+  void findsDraftCoursesWithCustomPaginationAndSort() throws Exception {
+    // given
+    when(courseFacade.findDraftCourses("member-1", 2, 10, MyCourseSort.OLDEST))
+        .thenReturn(new PageResult<>(List.of(), 2, 10, 0L));
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/drafts")
+                .param("page", "2")
+                .param("size", "10")
+                .param("sort", "OLDEST")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.content").isEmpty())
+        .andExpect(jsonPath("$.data.page").value(2))
+        .andExpect(jsonPath("$.data.size").value(10));
+    verify(courseFacade).findDraftCourses("member-1", 2, 10, MyCourseSort.OLDEST);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 page가 음수이면 400과 INVALID_PAGINATION을 반환한다")
+  void rejectsNegativePageOnFindDraftCourses() throws Exception {
+    // given
+    String negativePage = "-1";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/drafts")
+                .param("page", negativePage)
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_PAGINATION"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 size가 0 이하이면 400과 INVALID_PAGINATION을 반환한다")
+  void rejectsNonPositiveSizeOnFindDraftCourses() throws Exception {
+    // given
+    String invalidSize = "0";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/drafts")
+                .param("size", invalidSize)
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_PAGINATION"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회 시 지원하지 않는 정렬 기준이면 400과 INVALID_REQUEST를 반환한다")
+  void rejectsUnsupportedSortOnFindDraftCourses() throws Exception {
+    // given
+    String unsupportedSort = "POPULAR";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/drafts")
+                .param("sort", unsupportedSort)
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     verifyNoInteractions(courseFacade);
   }
 }

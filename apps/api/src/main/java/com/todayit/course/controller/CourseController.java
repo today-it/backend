@@ -2,6 +2,7 @@ package com.todayit.course.controller;
 
 import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.pagination.PageResult;
+import com.todayit.common.pagination.PaginationValidator;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.course.controller.docs.CourseApiDocs;
 import com.todayit.course.dto.request.AddCoursePlaceRequest;
@@ -20,6 +21,7 @@ import com.todayit.course.dto.response.CourseDetailResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
+import com.todayit.course.dto.response.DraftCourseCardResponse;
 import com.todayit.course.dto.response.RecommendedCoursesResponse;
 import com.todayit.course.dto.response.RemoveCoursePlaceResponse;
 import com.todayit.course.dto.response.UpdateCourseConditionsResponse;
@@ -31,6 +33,8 @@ import com.todayit.course.service.CourseRecommendationFacade;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.CourseCardResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
+import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
@@ -49,6 +53,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 코스 API 요청을 처리합니다. */
@@ -57,6 +62,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CourseController implements CourseApiDocs {
 
   private static final Logger LOG = LoggerFactory.getLogger(CourseController.class);
+  private static final int DEFAULT_PAGE = 0;
+  private static final int DEFAULT_SIZE = 20;
 
   private final CourseFacade courseFacade;
   private final CourseRecommendationFacade recommendations;
@@ -360,5 +367,35 @@ public class CourseController implements CourseApiDocs {
         courseFacade.updateCourseTransport(authentication.getName(), courseId, request.transport());
     LOG.info("코스 이동수단 변경 완료: courseId={}", courseId);
     return ResponseEntity.ok(CommonResponse.success(UpdateCourseTransportResponse.from(result)));
+  }
+
+  /**
+   * 인증된 회원이 작성한 임시저장(DRAFT) 코스 목록을 조회합니다.
+   *
+   * @param page 페이지 번호 (0부터 시작, 기본값 0)
+   * @param size 페이지 크기 (1 이상, 기본값 20)
+   * @param sort 정렬 기준 (LATEST 또는 OLDEST, 기본값 LATEST)
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 코스 카드 페이지 응답
+   */
+  @Override
+  @GetMapping("/drafts")
+  public ResponseEntity<CommonResponse<PageResponse<DraftCourseCardResponse>>> findDraftCourses(
+      @RequestParam(defaultValue = "" + DEFAULT_PAGE) int page,
+      @RequestParam(defaultValue = "" + DEFAULT_SIZE) int size,
+      @RequestParam(defaultValue = "LATEST") MyCourseSort sort,
+      Authentication authentication) {
+    PaginationValidator.validate(page, size);
+    PageResult<DraftCourseCardResult> result =
+        courseFacade.findDraftCourses(authentication.getName(), page, size, sort);
+    PageResponse<DraftCourseCardResponse> response =
+        PageResponse.from(result, DraftCourseCardResponse::from);
+    LOG.info(
+        "임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, count={}",
+        response.page(),
+        response.size(),
+        sort,
+        response.content().size());
+    return ResponseEntity.ok(CommonResponse.success(response));
   }
 }

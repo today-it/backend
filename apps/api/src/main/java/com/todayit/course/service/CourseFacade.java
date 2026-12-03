@@ -29,6 +29,7 @@ import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CourseScrapSort;
 import com.todayit.course.service.model.CourseSort;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
@@ -350,6 +351,11 @@ public class CourseFacade implements MemberCourseQueryService {
     List<Integer> placeIds = coursePlaces.stream().map(CoursePlace::getPlaceId).distinct().toList();
     Map<Integer, CoursePlaceItem> placeMap =
         placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+    return toCoursePlaceDetailResults(coursePlaces, placeMap);
+  }
+
+  private List<CoursePlaceDetailResult> toCoursePlaceDetailResults(
+      List<CoursePlace> coursePlaces, Map<Integer, CoursePlaceItem> placeMap) {
     return coursePlaces.stream()
         .sorted(Comparator.comparingInt(CoursePlace::getOrder))
         .map(
@@ -572,6 +578,73 @@ public class CourseFacade implements MemberCourseQueryService {
 
     LOG.info(
         "스크랩 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount={}",
+        page,
+        size,
+        sort,
+        cardList.size());
+    return new PageResult<>(
+        cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+  }
+
+  /**
+   * 회원이 작성한 임시저장(DRAFT) 코스 목록을 정렬 기준 및 페이징에 맞게 조회하고 카드 모델로 조립합니다.
+   *
+   * @param memberId 인증된 회원 식별자
+   * @param page 페이지 번호 (0부터 시작)
+   * @param size 페이지 크기 (1 이상)
+   * @param sort 임시저장 코스 정렬 기준 (LATEST 또는 OLDEST)
+   * @return 임시저장 코스 목록 페이지 결과
+   */
+  @Transactional(readOnly = true)
+  public PageResult<DraftCourseCardResult> findDraftCourses(
+      String memberId, int page, int size, MyCourseSort sort) {
+    Page<Course> coursePage = courseQueryService.findDraftCourses(memberId, page, size, sort);
+    List<Course> courses = coursePage.getContent();
+
+    if (courses.isEmpty()) {
+      LOG.info("임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount=0", page, size, sort);
+      return new PageResult<>(
+          List.of(), coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+    }
+
+    List<Integer> allPlaceIds =
+        courses.stream()
+            .flatMap(course -> course.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
+            .distinct()
+            .toList();
+    Map<Integer, CoursePlaceItem> placeMap =
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
+
+    List<DraftCourseCardResult> cardList =
+        courses.stream()
+            .map(
+                course -> {
+                  List<CoursePlaceDetailResult> places =
+                      toCoursePlaceDetailResults(course.getCoursePlaces(), placeMap);
+                  String thumbnailUrl = places.isEmpty() ? null : places.get(0).imageUrl();
+                  List<Integer> regionIds =
+                      course.getRegions().stream().map(RegionCourse::getRegionId).toList();
+                  RegionSummaryResult regionSummary =
+                      regionQueryService.getRegionSummary(regionIds);
+
+                  return new DraftCourseCardResult(
+                      course.getCourseId(),
+                      course.getStatus(),
+                      thumbnailUrl,
+                      regionSummary,
+                      course.getTransport(),
+                      course.getStartAt(),
+                      course.getEndAt(),
+                      places.size(),
+                      places,
+                      course.getCreatedAt(),
+                      course.getUpdatedAt());
+                })
+            .toList();
+
+    LOG.info(
+        "임시저장 코스 목록 조회 완료: page={}, size={}, sort={}, resultCount={}",
         page,
         size,
         sort,

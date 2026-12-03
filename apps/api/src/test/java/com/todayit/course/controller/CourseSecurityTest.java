@@ -223,4 +223,21 @@ class CourseSecurityTest {
     result.andExpect(status().isUnauthorized());
     verifyNoInteractions(facade);
   }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회는 공개 상세 경로와 구분하여 비회원 요청을 거부한다")
+  void rejectsAnonymousDraftCourses() throws Exception {
+    // given
+    String path = "/api/v1/courses/drafts";
+
+    // when
+    ResultActions result = mvc.perform(get(path));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
+        .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
+    verifyNoInteractions(facade);
+  }
 }

@@ -462,4 +462,58 @@ class CourseCreationRepositoryTest {
     assertThat(over.getTotalElements()).isEqualTo(1);
     assertThat(over.getContent()).extracting(Course::getTitle).containsExactly("14401");
   }
+
+  @Test
+  @DisplayName("임시저장 코스 목록 조회는 본인의 삭제되지 않은 DRAFT만 최근 수정·생성순과 오래된순으로 조회한다")
+  void findsOnlyOwnNonDeletedDraftsOrderedBySavedAt() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course oldestCreatedUpdatedLater =
+        Course.createDraft("member-1", "먼저 생성 후 나중에 수정", null, null, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(oldestCreatedUpdatedLater, "updatedAt", baseTime.plusHours(5));
+    courses.save(oldestCreatedUpdatedLater);
+
+    Course middleDraft =
+        Course.createDraft(
+            "member-1", "중간 생성 미수정", null, null, null, List.of(), baseTime.plusHours(2));
+    courses.save(middleDraft);
+
+    Course activeCourse =
+        Course.createDraft(
+            "member-1",
+            "확정 코스",
+            CourseTransport.CAR,
+            baseTime,
+            baseTime.plusHours(2),
+            List.of(),
+            baseTime);
+    ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
+    courses.save(activeCourse);
+
+    Course deletedDraft =
+        Course.createDraft("member-1", "삭제된 임시저장", null, null, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(deletedDraft, "deletedAt", baseTime.plusHours(1));
+    courses.save(deletedDraft);
+
+    Course otherMemberDraft =
+        Course.createDraft("member-2", "타인의 임시저장", null, null, null, List.of(), baseTime);
+    courses.saveAndFlush(otherMemberDraft);
+    entities.clear();
+
+    PageRequest pageable = PageRequest.of(0, 20);
+
+    // when
+    Page<Course> latest = courses.findDraftsByMemberIdLatest("member-1", pageable);
+    Page<Course> oldest = courses.findDraftsByMemberIdOldest("member-1", pageable);
+
+    // then
+    assertThat(latest.getTotalElements()).isEqualTo(2L);
+    assertThat(latest.getContent())
+        .extracting(Course::getCourseId)
+        .containsExactly(oldestCreatedUpdatedLater.getCourseId(), middleDraft.getCourseId());
+    assertThat(oldest.getTotalElements()).isEqualTo(2L);
+    assertThat(oldest.getContent())
+        .extracting(Course::getCourseId)
+        .containsExactly(middleDraft.getCourseId(), oldestCreatedUpdatedLater.getCourseId());
+  }
 }
