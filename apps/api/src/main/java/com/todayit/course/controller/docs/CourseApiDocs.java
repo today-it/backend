@@ -1702,7 +1702,7 @@ public interface CourseApiDocs {
                                     "transport": "WALKING",
                                     "startAt": "2026-12-01T10:00:00",
                                     "endAt": "2026-12-01T14:00:00",
-                                    "placeCount": 2,
+                                    "placeCount": 1,
                                     "places": [
                                       {
                                         "coursePlaceId": 101,
