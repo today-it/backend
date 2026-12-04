@@ -64,6 +64,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 행정 지역 검증과 코스 생성 및 조회를 조정합니다. */
@@ -490,7 +491,7 @@ public class CourseFacade implements MemberCourseQueryService {
    * @return 저장된 예상시간 스냅샷 결과
    * @throws CourseException 코스가 없거나 접근 권한이 없는 경우
    */
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public CourseEstimatedTimeResult getCourseEstimatedTime(int courseId, String memberId) {
     Course course = courseQueryService.getCourse(courseId);
     boolean isWriter = memberId != null && memberId.equals(course.getMemberId());
