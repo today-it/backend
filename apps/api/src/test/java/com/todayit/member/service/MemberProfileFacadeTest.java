@@ -8,10 +8,12 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.common.file.entity.FileRelatedType;
@@ -20,7 +22,10 @@ import com.todayit.common.file.exception.FileException;
 import com.todayit.common.file.exception.FileStorageException;
 import com.todayit.common.file.service.FileManagementService;
 import com.todayit.common.file.service.model.FileResult;
+import com.todayit.member.entity.Member;
 import com.todayit.member.exception.MemberErrorCode;
+import com.todayit.member.service.command.LoginCommand;
+import com.todayit.member.service.model.MemberLoginResult;
 import com.todayit.member.service.model.MemberProfileResult;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -44,11 +49,17 @@ class MemberProfileFacadeTest {
 
   @Mock private FileManagementService fileManagementService;
 
+  @Mock private RefreshTokenService refreshTokenService;
+
+  @Mock private MemberLoginService memberLoginService;
+
   private MemberProfileFacade facade;
 
   @BeforeEach
   void setUp() {
-    facade = new MemberProfileFacade(memberProfileService, fileManagementService);
+    facade =
+        new MemberProfileFacade(
+            memberProfileService, fileManagementService, refreshTokenService, memberLoginService);
   }
 
   @Test
@@ -279,5 +290,127 @@ class MemberProfileFacadeTest {
 
     verify(fileManagementService, never())
         .delete(eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), any());
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 시 개인정보와 모든 세션을 정리한다")
+  void withdrawsMember() {
+    // Given: 기존 회원 식별자 MEMBER_ID를 사용합니다.
+
+    // When
+    facade.withdraw(MEMBER_ID);
+
+    // Then
+    verify(memberProfileService).withdraw(MEMBER_ID);
+    verify(refreshTokenService).deleteAll(MEMBER_ID);
+  }
+
+  @Test
+  @DisplayName("Redis 세션 삭제에 실패하면 회원 탈퇴 처리를 실패로 종료한다")
+  void rejectsWithdrawalWhenSessionDeletionFails() {
+    // Given
+    doThrow(new IllegalStateException("Redis 연결 실패"))
+        .when(refreshTokenService)
+        .deleteAll(MEMBER_ID);
+
+    // When & Then
+    assertThatThrownBy(() -> facade.withdraw(MEMBER_ID)).isInstanceOf(IllegalStateException.class);
+
+    // 회원 비활성화 호출 이후 Redis 삭제를 시도합니다.
+    InOrder order = inOrder(memberProfileService, refreshTokenService);
+
+    order.verify(memberProfileService).withdraw(MEMBER_ID);
+    order.verify(refreshTokenService).deleteAll(MEMBER_ID);
+  }
+
+  @Test
+  @DisplayName("LOCAL 회원은 기존 비밀번호 인증 성공 후 탈퇴한다")
+  void withdrawsLocalMember() {
+    // Given
+    Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberProfileService.findActiveMemberForUpdate(memberId)).thenReturn(member);
+
+    when(memberLoginService.login(new LoginCommand("user@test.com", "password123!")))
+        .thenReturn(new MemberLoginResult(memberId, "테스트", false, List.of("USER")));
+
+    // When
+    facade.withdrawLocal(memberId, "password123!");
+
+    // Then
+    verify(memberProfileService).withdraw(memberId);
+    verify(refreshTokenService).deleteAll(memberId);
+  }
+
+  @Test
+  @DisplayName("탈퇴한 회원의 프로필 파일만 삭제한다")
+  void cleansWithdrawnProfileImages() {
+    // Given
+    when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
+    when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
+        .thenReturn(List.of(createProfileFile()));
+
+    // When
+    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+
+    // Then
+    verify(fileManagementService).delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
+  }
+
+  @Test
+  @DisplayName("탈퇴하지 않은 회원의 프로필 파일은 삭제하지 않는다")
+  void skipsNonWithdrawnMemberImages() {
+    // Given
+    when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(false);
+
+    // When
+    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+
+    // Then
+    verifyNoInteractions(fileManagementService);
+  }
+
+  @Test
+  @DisplayName("탈퇴한 회원의 등록 파일이 없으면 삭제를 호출하지 않는다")
+  void skipsMissingProfileFiles() {
+    // Given
+    when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
+    when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
+        .thenReturn(List.of());
+
+    // When
+    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+
+    // Then
+    verify(fileManagementService, never())
+        .delete(eq(FileRelatedType.MEMBER_PROFILE), eq(MEMBER_ID), any());
+  }
+
+  @Test
+  @DisplayName("파일 삭제 실패는 전파하지 않고 다음 정리 작업에서 재시도한다")
+  void retriesFailedCleanup() {
+    // Given
+    when(memberProfileService.isWithdrawn(MEMBER_ID)).thenReturn(true);
+    when(fileManagementService.findAll(FileRelatedType.MEMBER_PROFILE, MEMBER_ID))
+        .thenReturn(List.of(createProfileFile()));
+    doThrow(new FileStorageException())
+        .doNothing()
+        .when(fileManagementService)
+        .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
+
+    when(memberProfileService.findWithdrawnMembersWithProfileFiles(""))
+        .thenReturn(List.of(MEMBER_ID));
+    when(memberProfileService.findWithdrawnMembersWithProfileFiles(MEMBER_ID))
+        .thenReturn(List.of());
+
+    // When
+    facade.cleanupWithdrawnProfileImages(MEMBER_ID);
+    facade.retryWithdrawnProfileImageCleanup();
+
+    // Then
+    verify(fileManagementService, times(2))
+        .delete(FileRelatedType.MEMBER_PROFILE, MEMBER_ID, List.of(1L));
   }
 }

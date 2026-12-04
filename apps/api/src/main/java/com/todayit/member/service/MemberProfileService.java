@@ -1,12 +1,16 @@
 package com.todayit.member.service;
 
+import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberAgreementRepository;
 import com.todayit.member.repository.MemberRepository;
+import com.todayit.member.repository.MemberRoleRepository;
 import com.todayit.member.service.command.MemberProfileCommand;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
@@ -14,7 +18,6 @@ import com.todayit.region.entity.Region;
 import com.todayit.region.exception.RegionErrorCode;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
-import com.todayit.theme.Theme;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -30,7 +33,6 @@ public class MemberProfileService {
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
-
   private static final Set<PreferredRegionCode> ALLOWED_PREFERRED_REGIONS =
       Set.of(
           // 서울특별시
@@ -81,24 +83,45 @@ public class MemberProfileService {
   private final MemberAgreementRepository memberAgreementRepository;
   private final SignupService signupService;
   private final RegionRepository regionRepository;
+  private final MemberRoleRepository memberRoleRepository;
+  private final EmailVerificationService emailVerificationService;
+  private final LoginAttemptService loginAttemptService;
+  private final SignupProofService signupProofService;
+  private final CourseQueryService courseQueryService;
 
   /**
-   * 회원 프로필 변경에 필요한 서비스를 주입받습니다.
+   * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받습니다.
    *
    * @param memberRepository 회원 Repository
    * @param memberAgreementRepository 회원 약관 동의 Repository
    * @param signupService 닉네임 검증 서비스
    * @param regionRepository 기존 지역 Repository
+   * @param memberRoleRepository 회원 권한 Repository
+   * @param emailVerificationService 이메일 인증 서비스
+   * @param loginAttemptService 로그인 실패 횟수 관리 서비스
+   * @param signupProofService 가입 인증 세대 관리 서비스
+   * @param courseQueryService 코스 테마 검증 서비스
    */
   public MemberProfileService(
       MemberRepository memberRepository,
       MemberAgreementRepository memberAgreementRepository,
       SignupService signupService,
-      RegionRepository regionRepository) {
+      RegionRepository regionRepository,
+      MemberRoleRepository memberRoleRepository,
+      EmailVerificationService emailVerificationService,
+      LoginAttemptService loginAttemptService,
+      SignupProofService signupProofService,
+      CourseQueryService courseQueryService) {
+
     this.memberRepository = memberRepository;
     this.memberAgreementRepository = memberAgreementRepository;
     this.signupService = signupService;
     this.regionRepository = regionRepository;
+    this.memberRoleRepository = memberRoleRepository;
+    this.emailVerificationService = emailVerificationService;
+    this.loginAttemptService = loginAttemptService;
+    this.signupProofService = signupProofService;
+    this.courseQueryService = courseQueryService;
   }
 
   /**
@@ -125,11 +148,13 @@ public class MemberProfileService {
    *
    * <p>요청에서 생략한 필드는 유지하며, 닉네임 변경 정책, 선호 지역 및 약관 동의 여부를 확인한 후 변경합니다.
    *
+   * <p>선호 테마는 기존 코스 콘셉트와 동일한 테마 목록을 기준으로 검증합니다.
+   *
    * @param memberId 변경할 회원 식별자
    * @param command 회원 프로필 변경 정보
    * @return 변경된 회원 프로필 정보
-   * @throws BusinessException 회원이 없거나 닉네임 변경 정책을 위반한 경우
-   * @throws InvalidRequestException 수정 항목이 없거나 입력값이 잘못된 경우
+   * @throws BusinessException 회원이 없거나 닉네임 변경 정책을 위반하거나 선호정보 약관에 동의하지 않은 경우
+   * @throws InvalidRequestException 수정 항목이 없거나 입력값 또는 선호 테마가 올바르지 않은 경우
    * @throws RegionException 선택할 수 없거나 존재하지 않는 지역인 경우
    */
   @Transactional
@@ -149,7 +174,7 @@ public class MemberProfileService {
         regions == null || regions.isEmpty() ? null : resolvePreferredRegion(regions.get(0));
 
     // 3. 선호 테마
-    List<Theme> themes = command.preferredThemes();
+    List<String> themes = command.preferredThemes();
 
     // 4. 선호정보 약관 동의 확인
     boolean settingPreference =
@@ -161,9 +186,14 @@ public class MemberProfileService {
       throw new BusinessException(MemberErrorCode.PREFERENCE_CONSENT_REQUIRED);
     }
 
+    // 기존 코스와 동일한 테마 목록을 기준으로 검증합니다.
+    if (themes != null && !themes.isEmpty()) {
+      courseQueryService.validateThemes(themes);
+    }
+
     // 변경 전 값 보관
     Region currentRegion = member.getPreferredRegion();
-    List<Theme> currentThemes = member.getPreferredThemes();
+    List<String> currentThemes = member.getPreferredThemes();
 
     boolean changed = false;
 
@@ -203,9 +233,8 @@ public class MemberProfileService {
 
     // 7. 선호 테마 변경
     if (themes != null && !currentThemes.equals(themes)) {
-      String themeCodes = String.join(",", themes.stream().map(Theme::name).toList());
+      memberRepository.updatePreferredThemes(memberId, String.join(",", themes), now);
 
-      memberRepository.updatePreferredThemes(memberId, themeCodes, now);
       changed = true;
     }
 
@@ -276,7 +305,14 @@ public class MemberProfileService {
         .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
   }
 
-  private Member findActiveMemberForUpdate(String memberId) {
+  /**
+   * 회원 행을 잠그고 활성 상태인 회원을 조회합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 활성 회원 정보
+   * @throws BusinessException 회원이 없거나 비활성 상태인 경우
+   */
+  Member findActiveMemberForUpdate(String memberId) {
     return memberRepository
         .findByIdForUpdate(memberId)
         .filter(Member::isActive)
@@ -371,5 +407,71 @@ public class MemberProfileService {
     }
 
     return new MemberProfileResult(member.getId(), null, updatedAt);
+  }
+
+  /**
+   * 회원을 탈퇴 상태로 변경하고 개인정보 및 이용 권한을 제거합니다.
+   *
+   * <p>기존 서비스 데이터의 참조 관계를 유지하기 위해 회원 행은 보존합니다.
+   *
+   * <p>LOCAL 회원의 이메일 인증정보와 로그인 실패 기록을 제거하고, 모든 가입 방식에서 기존 회원가입 인증정보를 무효화합니다.
+   *
+   * @param memberId 탈퇴할 회원 식별자
+   * @throws BusinessException 회원이 없거나 이미 비활성 상태인 경우
+   */
+  @Transactional
+  public void withdraw(String memberId) {
+
+    Member member = findActiveMemberForUpdate(memberId);
+
+    String email = member.getEmail();
+    MemberProvider provider = member.getProvider();
+
+    // 개인정보 파기 전에 기존 가입 식별자를 확보합니다.
+    String signupIdentifier = provider == MemberProvider.LOCAL ? email : member.getProviderUserId();
+
+    LocalDateTime now = LocalDateTime.now();
+
+    int updated = memberRepository.deactivate(memberId, now);
+
+    if (updated != 1) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    // 약관 동의 이력은 유지하고 서비스 이용 권한만 제거합니다.
+    memberRoleRepository.deleteByMemberId(memberId);
+
+    // 탈퇴 이전에 발급된 모든 가입 인증정보를 무효화합니다.
+    if (signupIdentifier != null && !signupIdentifier.isBlank()) {
+      signupProofService.revoke(provider, signupIdentifier);
+    }
+
+    if (provider == MemberProvider.LOCAL && email != null) {
+      emailVerificationService.clearPasswordReset(email, memberId);
+      emailVerificationService.clearSignupVerification(email);
+      loginAttemptService.resetFailures(email);
+    }
+  }
+
+  /**
+   * 실제 탈퇴가 완료된 회원인지 확인합니다.
+   *
+   * @param memberId 회원 식별자
+   * @return 탈퇴 완료 여부
+   */
+  @Transactional(readOnly = true)
+  public boolean isWithdrawn(String memberId) {
+    return memberRepository.existsByIdAndWithdrawnAtIsNotNull(memberId);
+  }
+
+  /**
+   * 프로필 파일 정리가 필요한 탈퇴 회원을 조회합니다.
+   *
+   * @param afterId 직전에 조회한 마지막 회원 식별자
+   * @return 정리 대상 회원 식별자 목록
+   */
+  @Transactional(readOnly = true)
+  public List<String> findWithdrawnMembersWithProfileFiles(String afterId) {
+    return memberRepository.findWithdrawnMemberIdsWithProfileFiles(afterId);
   }
 }

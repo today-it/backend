@@ -1,10 +1,12 @@
 package com.todayit.member.service;
 
 import com.todayit.common.auth.service.LoginAttemptService;
+import com.todayit.common.exception.BusinessException;
 import com.todayit.member.entity.Member;
 import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.exception.LoginFailedException;
 import com.todayit.member.exception.LoginLockedException;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberRepository;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.MemberLoginResult;
@@ -12,6 +14,8 @@ import com.todayit.member.util.EmailNormalizer;
 import java.util.List;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 로컬 회원의 로그인 인증을 처리합니다. */
 @Service
@@ -43,20 +47,23 @@ public class MemberLoginService {
   /**
    * 이메일과 비밀번호로 로컬 회원을 인증합니다.
    *
+   * <p>회원 행을 잠근 상태에서 인증하여 회원 탈퇴 및 비밀번호 재설정과 동시에 진행되는 경우에도 인증 정보의 일관성을 유지합니다.
+   *
    * @param command 로그인 서비스에 전달된 이메일과 비밀번호
    * @return 인증에 성공한 회원 정보
    * @throws LoginFailedException 로그인 정보가 올바르지 않을 때
    * @throws LoginLockedException 로그인 시도 횟수를 초과해 잠긴 상태일 때
    * @throws IllegalStateException 회원에게 유효한 권한이 없을 때
    */
+  @Transactional
   public MemberLoginResult login(LoginCommand command) {
     // LoginCommand에서 이메일과 비밀번호 확인
     String email = EmailNormalizer.normalize(command.email());
     String password = command.password();
 
-    // 같은 이메일의 소셜 계정과 구분하여 LOCAL 회원만 조회
+    // 탈퇴 및 비밀번호 재설정과 동시에 진행되지 않도록 회원 행을 잠급니다.
     Member member =
-        memberRepository.findByEmailAndProvider(email, MemberProvider.LOCAL).orElse(null);
+        memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL).orElse(null);
 
     if (member == null) {
       // 회원이 없어도 BCrypt 검증을 수행해 로그인 응답 시간 차이를 줄임
@@ -99,6 +106,23 @@ public class MemberLoginService {
 
     // 인증 완료된 회원 정보 리턴
     return new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
+  }
+
+  /**
+   * 로그인 토큰 발급 전 회원 행을 잠그고 최신 활성 상태를 확인합니다.
+   *
+   * <p>토큰 발급이 완료될 때까지 회원 행 잠금을 유지하기 위해 호출자의 트랜잭션에 참여합니다.
+   *
+   * @param memberId 로그인 토큰 발급 대상 회원 식별자
+   * @throws BusinessException 회원이 없거나 비활성화된 경우
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void validateActiveMemberForTokenIssuance(String memberId) {
+    boolean active = memberRepository.findActiveStatusForUpdate(memberId).orElse(false);
+
+    if (!active) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
   }
 
   private void performDummyPasswordCheck(String password) {

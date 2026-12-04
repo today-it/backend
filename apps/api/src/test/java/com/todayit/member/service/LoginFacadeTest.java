@@ -1,12 +1,17 @@
 package com.todayit.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.auth.jwt.JwtTokenProvider;
 import com.todayit.common.auth.token.RefreshTokenResult;
 import com.todayit.common.auth.token.RefreshTokenService;
+import com.todayit.common.exception.BusinessException;
+import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.command.LoginCommand;
 import com.todayit.member.service.model.LoginResult;
 import com.todayit.member.service.model.MemberLoginResult;
@@ -73,8 +78,53 @@ class LoginFacadeTest {
     assertEquals(expiresIn, result.expiresIn());
 
     verify(memberLoginService).login(command);
+    verify(memberLoginService).validateActiveMemberForTokenIssuance(memberId);
     verify(refreshTokenService).create(memberId);
     verify(jwtTokenProvider).createAccessToken(memberId, roles, sessionId);
     verify(jwtTokenProvider).getAccessTokenExpirationSeconds();
+  }
+
+  @Test
+  @DisplayName("탈퇴한 회원에게는 새로운 로그인 세션을 발급하지 않는다")
+  void rejectsTokenIssuanceForInactiveMember() {
+    // Given
+    String memberId = "member-1";
+
+    MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
+
+    doThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND))
+        .when(memberLoginService)
+        .validateActiveMemberForTokenIssuance(memberId);
+
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
+
+    verifyNoInteractions(refreshTokenService, jwtTokenProvider);
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 회원에게는 로그인 세션을 발급하지 않는다")
+  void rejectsTokenIssuanceForMissingMember() {
+    // Given
+    String memberId = "missing-member";
+
+    MemberLoginResult result = new MemberLoginResult(memberId, "테스트", false, List.of("USER"));
+
+    doThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND))
+        .when(memberLoginService)
+        .validateActiveMemberForTokenIssuance(memberId);
+
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> loginFacade.issueTokens(result));
+
+    // Then
+    assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
+
+    verifyNoInteractions(refreshTokenService, jwtTokenProvider);
   }
 }
