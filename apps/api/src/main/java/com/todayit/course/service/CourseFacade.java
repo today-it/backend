@@ -946,15 +946,18 @@ public class CourseFacade implements MemberCourseQueryService {
             .toList();
     Map<Integer, CoursePlaceItem> placeMap =
         placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+    if (placeMap.size() != placeIds.size()) {
+      throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
+    }
 
     List<CourseSummaryVisitInput> visitInputs =
         preparation.visits().stream()
             .map(
                 visit -> {
                   CoursePlaceItem item = placeMap.get(visit.placeId());
-                  String name = item != null ? item.name() : "";
-                  String category = item != null ? item.category() : "";
-                  String address = item != null ? item.address() : "";
+                  String name = item.name();
+                  String category = item.category();
+                  String address = item.address();
                   return new CourseSummaryVisitInput(
                       visit.coursePlaceId(),
                       visit.placeId(),

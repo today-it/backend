@@ -2138,17 +2138,25 @@ public interface CourseApiDocs {
                             """))),
     @ApiResponse(
         responseCode = "404",
-        description = "코스가 없거나 작성자가 아님",
+        description = "코스가 없거나 작성자가 아니거나 비활성·삭제된 장소가 포함됨",
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
                 schema = @Schema(implementation = ErrorResponse.class),
-                examples =
-                    @ExampleObject(
-                        value =
-                            """
-                            {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
-                            """))),
+                examples = {
+                  @ExampleObject(
+                      name = "코스 없음 또는 작성자 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "비활성·삭제된 장소 포함",
+                      value =
+                          """
+                          {"success":false,"code":"PLACE_NOT_FOUND","message":"장소를 찾을 수 없습니다."}
+                          """)
+                })),
     @ApiResponse(
         responseCode = "409",
         description = "이미 확정된 코스",

@@ -1148,8 +1148,13 @@ class CourseFacadeTest {
                 new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
                 new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, null)),
             List.of("로맨틱"));
+    CoursePlaceItem firstPlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CoursePlaceItem secondPlace =
+        new CoursePlaceItem(20, "서울숲", "PARK", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
     when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
-    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20))).thenReturn(Map.of());
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
     when(courseSummaryGenerator.generate(any(CourseSummaryGenerationInput.class)))
         .thenThrow(new IllegalStateException("provider timeout"));
 
@@ -1159,6 +1164,37 @@ class CourseFacadeTest {
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
+    verify(courses, never()).completeConfirmation(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 비활성화되거나 삭제된 장소가 포함되어 있으면 PLACE_NOT_FOUND를 던지고 생성기를 호출하지 않는다")
+  void rejectsConfirmWhenAnyVisitedPlaceIsInactiveOrDeleted() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
+            List.of("로맨틱"));
+    CoursePlaceItem activePlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, activePlace));
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.confirmCourse("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
+    verifyNoInteractions(courseSummaryGenerator);
     verify(courses, never()).completeConfirmation(any(), any(), any());
   }
 }
