@@ -1916,7 +1916,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                            {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                             """))),
     @ApiResponse(
         responseCode = "404",
@@ -2134,7 +2134,7 @@ public interface CourseApiDocs {
                     @ExampleObject(
                         value =
                             """
-                            {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                            {"success":false,"code":"AUTHENTICATION_REQUIRED","message":"인증이 필요합니다."}
                             """))),
     @ApiResponse(
         responseCode = "404",
