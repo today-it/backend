@@ -17,7 +17,7 @@ import java.util.List;
  * @param thumbnailUrl 대표 이미지 URL, 없으면 null
  * @param region 코스 지역 요약, 없으면 null
  * @param themes 콘셉트 이름 목록
- * @param durationMinutes 예상 소요 시간(분, endAt - startAt), 미확인 시 null
+ * @param durationMinutes 저장된 총 예상시간(분, 미만료), 미확인·만료 시 null
  * @param transport 이동수단 (CAR, WALKING, PUBLIC_TRANSPORT), 미확인 시 null
  * @param status 코스 상태 (ACTIVE)
  * @param visibility 공개 범위 (PUBLIC)
@@ -59,7 +59,7 @@ public record CourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         List<String> themes,
     @Schema(
-            description = "예상 소요 시간(분, endAt - startAt)입니다. 시작·종료 시각이 없으면 null입니다.",
+            description = "저장된 총 예상시간(분, 미만료)입니다. 미확인 또는 만료 상태이면 null입니다.",
             example = "180",
             nullable = true,
             requiredMode = Schema.RequiredMode.REQUIRED)

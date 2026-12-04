@@ -155,19 +155,38 @@ class CourseRecommendationFacadeTest {
   }
 
   @Test
-  @DisplayName("durationMinutes 필터가 있으면 방문 예정 시각 차이를 대체 사용하지 않고 총 예상시간이 미확인인 코스를 제외한다")
-  void excludesUnverifiedTimesInsteadOfUsingVisitSchedule() {
+  @DisplayName("durationMinutes 필터는 미만료 총 예상시간 상한 이하인 코스만 포함하고 미확인·만료·상한 초과는 제외한다")
+  void filtersRecommendationsByNonExpiredEstimatedTotalMinutes() {
     // given
     when(members.getRecommendationProfile("member"))
         .thenReturn(new CourseRecommendationProfile(true, null, null));
+    LocalDateTime now = LocalDateTime.now(CLOCK);
+    Course validWithinLimit = course(1, "감성적");
+    ReflectionTestUtils.setField(validWithinLimit, "estimatedTotalMinutes", 120);
+    ReflectionTestUtils.setField(validWithinLimit, "timeExpiresAt", now.plusHours(1));
+
+    Course validOverLimit = course(2, "감성적");
+    ReflectionTestUtils.setField(validOverLimit, "estimatedTotalMinutes", 121);
+    ReflectionTestUtils.setField(validOverLimit, "timeExpiresAt", now.plusHours(1));
+
+    Course expiredWithinLimit = course(3, "감성적");
+    ReflectionTestUtils.setField(expiredWithinLimit, "estimatedTotalMinutes", 60);
+    ReflectionTestUtils.setField(expiredWithinLimit, "timeExpiresAt", now.minusMinutes(1));
+
+    Course unverifiedWithSchedule = course(4, "감성적");
+    ReflectionTestUtils.setField(unverifiedWithSchedule, "startAt", now);
+    ReflectionTestUtils.setField(unverifiedWithSchedule, "endAt", now.plusMinutes(60));
+
+    when(queries.findCandidates())
+        .thenReturn(
+            List.of(validWithinLimit, validOverLimit, expiredWithinLimit, unverifiedWithSchedule));
 
     // when
     List<RecommendedCourseResult> results =
         facade.recommend("member", command(null, List.of(), 120, null));
 
     // then
-    assertThat(results).isEmpty();
-    verify(queries, never()).findCandidates();
+    assertThat(results).extracting(RecommendedCourseResult::courseId).containsExactly(1);
   }
 
   @Test

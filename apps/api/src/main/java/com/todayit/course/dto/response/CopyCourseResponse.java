@@ -13,6 +13,7 @@ import java.util.List;
  * @param originalCourseId 원본 코스 식별자
  * @param title 코스명 (복사 직후 null)
  * @param status 코스 상태 (DRAFT)
+ * @param version 저장된 초안 버전
  * @param places 복사된 장소 목록 (원본 순서 유지, 체류시간 null)
  * @param createdAt 생성 일시
  */
@@ -22,6 +23,7 @@ public record CopyCourseResponse(
     @Schema(description = "복사 대상이 된 원본 코스 식별자", example = "1") int originalCourseId,
     @Schema(description = "코스명 (복사 직후 null)", example = "null", nullable = true) String title,
     @Schema(description = "코스 상태", example = "DRAFT") CourseStatus status,
+    @Schema(description = "저장된 초안 버전", example = "1") long version,
     @Schema(description = "복사된 장소 목록 (원본 순서 유지, 체류시간 null)") List<CoursePlaceResponse> places,
     @Schema(description = "생성 일시", example = "2026-11-19T17:32:45") LocalDateTime createdAt) {
 
@@ -32,6 +34,7 @@ public record CopyCourseResponse(
    * @param originalCourseId 원본 코스 식별자
    * @param title 코스명
    * @param status 코스 상태
+   * @param version 저장된 초안 버전
    * @param places 복사된 장소 목록
    * @param createdAt 생성 일시
    */
@@ -51,6 +54,7 @@ public record CopyCourseResponse(
         result.originalCourseId(),
         result.title(),
         result.status(),
+        result.version(),
         result.places().stream().map(CoursePlaceResponse::from).toList(),
         result.createdAt());
   }

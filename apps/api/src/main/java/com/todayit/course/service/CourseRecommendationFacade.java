@@ -91,7 +91,8 @@ public class CourseRecommendationFacade {
   /**
    * 공개·확정 코스를 회원별 추천 순서로 반환합니다.
    *
-   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 검증된 시간 저장 기능이 연결되기 전에는 시간 상한 요청의 모든 코스를 미확인으로 제외합니다.
+   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 시간 상한 요청은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만
+   * 대상으로 필터링합니다.
    *
    * @param memberId 인증된 회원 식별자
    * @param command 검증된 필터
@@ -104,10 +105,6 @@ public class CourseRecommendationFacade {
       String memberId, CourseRecommendationCommand command) {
     CourseRecommendationProfile profile = members.getRecommendationProfile(memberId);
     recommendations.validateThemes(command.themes());
-    if (command.durationMinutes() != null) {
-      LOG.info("추천 코스 조회 완료: 예상시간 미확인으로 시간 필터 결과 없음");
-      return List.of();
-    }
     LocalDateTime now = LocalDateTime.now(clock);
     List<Course> candidates = recommendations.findCandidates();
     if (candidates.isEmpty()) {
@@ -145,6 +142,13 @@ public class CourseRecommendationFacade {
     for (Course course : candidates) {
       Set<String> themes = themeNames(course);
       if (command.transport() != null && command.transport() != course.getTransport()) {
+        continue;
+      }
+      if (command.durationMinutes() != null
+          && (course.getEstimatedTotalMinutes() == null
+              || course.getTimeExpiresAt() == null
+              || now.isAfter(course.getTimeExpiresAt())
+              || course.getEstimatedTotalMinutes() > command.durationMinutes())) {
         continue;
       }
       if (!command.themes().isEmpty() && command.themes().stream().noneMatch(themes::contains)) {
