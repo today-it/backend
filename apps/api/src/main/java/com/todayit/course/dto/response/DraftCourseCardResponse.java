@@ -15,6 +15,7 @@ import java.util.List;
  *
  * @param courseId 코스 식별자
  * @param status 코스 상태 (DRAFT)
+ * @param version 저장된 초안 버전
  * @param thumbnailUrl 대표 썸네일 이미지 URL, 없으면 null
  * @param region 코스 지역 요약 정보, 없으면 null
  * @param transport 저장된 이동수단 (CAR, WALKING, PUBLIC_TRANSPORT), 미입력 시 null
@@ -34,6 +35,11 @@ public record DraftCourseCardResponse(
             example = "DRAFT",
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseStatus status,
+    @Schema(
+            description = "저장된 초안 버전입니다.",
+            example = "1",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        long version,
     @Schema(
             description = "첫 번째 방문 장소의 대표 썸네일 이미지 URL입니다. 장소나 이미지가 없으면 null입니다.",
             example = "https://example.com/place.jpg",
@@ -89,6 +95,7 @@ public record DraftCourseCardResponse(
    *
    * @param courseId 코스 식별자
    * @param status 코스 상태
+   * @param version 저장된 초안 버전
    * @param thumbnailUrl 대표 썸네일 이미지 URL
    * @param region 코스 지역 요약 정보
    * @param transport 저장된 이동수단
@@ -115,6 +122,7 @@ public record DraftCourseCardResponse(
     return new DraftCourseCardResponse(
         result.courseId(),
         result.status(),
+        result.version(),
         result.thumbnailUrl(),
         CourseConditionRegionResponse.from(result.region()),
         result.transport(),

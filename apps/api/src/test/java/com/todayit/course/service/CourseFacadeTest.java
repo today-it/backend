@@ -23,6 +23,8 @@ import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
@@ -42,6 +44,8 @@ import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftPlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -457,6 +461,7 @@ class CourseFacadeTest {
     when(copiedCourse.getCourseId()).thenReturn(2);
     when(copiedCourse.getTitle()).thenReturn(null);
     when(copiedCourse.getStatus()).thenReturn(CourseStatus.DRAFT);
+    when(copiedCourse.getVersion()).thenReturn(1L);
     when(copiedCourse.getCreatedAt()).thenReturn(LocalDateTime.of(2026, 11, 19, 12, 0));
     when(copiedCourse.getCoursePlaces()).thenReturn(List.of());
 
@@ -470,6 +475,7 @@ class CourseFacadeTest {
     assertThat(result.originalCourseId()).isEqualTo(1);
     assertThat(result.title()).isNull();
     assertThat(result.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(result.version()).isEqualTo(1L);
     assertThat(result.places()).isEmpty();
     verify(courses).copyCourse("member-1", 1);
   }
@@ -776,6 +782,7 @@ class CourseFacadeTest {
     DraftCourseCardResult card = result.content().getFirst();
     assertThat(card.courseId()).isEqualTo(10);
     assertThat(card.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(card.version()).isEqualTo(1L);
     assertThat(card.thumbnailUrl()).isEqualTo("https://example.com/first.jpg");
     assertThat(card.transport()).isNull();
     assertThat(card.startAt()).isNull();
@@ -805,5 +812,78 @@ class CourseFacadeTest {
     assertThat(result.content()).isEmpty();
     assertThat(result.totalElements()).isZero();
     verifyNoInteractions(placeCourseQueryService, regions, courseReactionQueryService);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청의 새 방문 장소가 모두 활성 장소이면 저장 서비스에 위임한다")
+  void savesDraftAfterVerifyingNewActivePlaces() {
+    // given
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            true,
+            List.of(
+                new SaveCourseDraftPlaceCommand(12, 501, 1, true, 45),
+                new SaveCourseDraftPlaceCommand(34, null, 2, false, null)),
+            true,
+            CourseTransport.WALKING,
+            null);
+    CoursePlaceItem placeItem =
+        new CoursePlaceItem(
+            34,
+            "성수 카페",
+            "CAFE_DESSERT",
+            "서울 성동구",
+            new BigDecimal("37.54"),
+            new BigDecimal("127.05"),
+            null);
+    SaveCourseDraftResult expected =
+        new SaveCourseDraftResult(
+            101,
+            false,
+            CourseStatus.DRAFT,
+            2L,
+            CourseTransport.WALKING,
+            List.of(
+                new SaveCourseDraftPlaceResult(12, 501, 1, 45),
+                new SaveCourseDraftPlaceResult(34, 502, 2, 30)),
+            LocalDateTime.of(2026, 11, 15, 10, 5));
+    when(placeCourseQueryService.findPlacesByIds(List.of(34))).thenReturn(Map.of(34, placeItem));
+    when(courses.saveDraft("member-1", command)).thenReturn(expected);
+
+    // when
+    SaveCourseDraftResult result = facade.saveDraft("member-1", command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(placeCourseQueryService).findPlacesByIds(List.of(34));
+    verify(courses).saveDraft("member-1", command);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청에 존재하지 않거나 비활성화된 새 장소가 포함되면 PLACE_NOT_FOUND 예외를 던진다")
+  void throwsPlaceNotFoundWhenNewDraftPlaceDoesNotExist() {
+    // given
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            null,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(999, null, 1, false, null)),
+            false,
+            null,
+            null);
+    when(placeCourseQueryService.findPlacesByIds(List.of(999))).thenReturn(Map.of());
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.saveDraft("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
+    verifyNoInteractions(courses);
   }
 }

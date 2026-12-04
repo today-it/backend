@@ -9,6 +9,7 @@ import com.todayit.course.dto.request.AddCoursePlaceRequest;
 import com.todayit.course.dto.request.CourseRecommendationRequest;
 import com.todayit.course.dto.request.CourseSearchRequest;
 import com.todayit.course.dto.request.CreateCourseRequest;
+import com.todayit.course.dto.request.SaveCourseDraftRequest;
 import com.todayit.course.dto.request.UpdateCourseConditionsRequest;
 import com.todayit.course.dto.request.UpdateCoursePlaceOrdersRequest;
 import com.todayit.course.dto.request.UpdateCourseTransportRequest;
@@ -24,6 +25,7 @@ import com.todayit.course.dto.response.CreateCourseResponse;
 import com.todayit.course.dto.response.DraftCourseCardResponse;
 import com.todayit.course.dto.response.RecommendedCoursesResponse;
 import com.todayit.course.dto.response.RemoveCoursePlaceResponse;
+import com.todayit.course.dto.response.SaveCourseDraftResponse;
 import com.todayit.course.dto.response.UpdateCourseConditionsResponse;
 import com.todayit.course.dto.response.UpdateCoursePlaceOrdersResponse;
 import com.todayit.course.dto.response.UpdateCourseTransportResponse;
@@ -36,6 +38,7 @@ import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -397,5 +400,30 @@ public class CourseController implements CourseApiDocs {
         sort,
         response.content().size());
     return ResponseEntity.ok(CommonResponse.success(response));
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스를 최초 생성하거나 기존 DRAFT 코스를 갱신합니다.
+   *
+   * @param request 임시저장 요청 본문
+   * @param authentication 인증된 회원 정보
+   * @return 임시저장 결과 응답 (최초 생성 201 Created, 갱신 200 OK)
+   */
+  @Override
+  @PostMapping("/drafts")
+  public ResponseEntity<CommonResponse<SaveCourseDraftResponse>> saveDraft(
+      @RequestBody SaveCourseDraftRequest request, Authentication authentication) {
+    request.validate();
+    SaveCourseDraftResult result =
+        courseFacade.saveDraft(authentication.getName(), request.toCommand());
+    SaveCourseDraftResponse response = SaveCourseDraftResponse.from(result);
+    HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
+    LOG.info(
+        "코스 임시저장 완료: courseId={}, created={}, version={}, placeCount={}",
+        response.courseId(),
+        result.created(),
+        response.version(),
+        response.places().size());
+    return ResponseEntity.status(status).body(CommonResponse.success(response));
   }
 }

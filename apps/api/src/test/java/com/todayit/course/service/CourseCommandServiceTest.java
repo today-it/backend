@@ -24,12 +24,17 @@ import com.todayit.course.repository.CourseRepository;
 import com.todayit.course.repository.CourseScrapRepository;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
+import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CreateCourseResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
 import com.todayit.course.service.model.UpdateCourseVisibilityResult;
 import com.todayit.region.exception.RegionErrorCode;
@@ -1621,5 +1626,412 @@ class CourseCommandServiceTest {
     // then
     assertThat(updated).isNotNull();
     verify(regionQueryService).findRegionIds("11", "110");
+  }
+
+  @Test
+  @DisplayName("최초 임시저장 시 버전 1의 DRAFT 코스를 생성하고 새 방문 체류시간 미입력은 기본 30분으로 저장한다")
+  void createsInitialDraftWithVersionOneAndDefaultStayMinutes() {
+    // given
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            null,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(12, null, 1, false, null)),
+            false,
+            null,
+            null);
+    when(courses.saveAndFlush(any(Course.class)))
+        .thenAnswer(
+            invocation -> {
+              Course saved = invocation.getArgument(0);
+              ReflectionTestUtils.setField(saved, "courseId", 101);
+              ReflectionTestUtils.setField(saved.getCoursePlaces().get(0), "coursePlaceId", 501);
+              return saved;
+            });
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.created()).isTrue();
+    assertThat(result.courseId()).isEqualTo(101);
+    assertThat(result.status()).isEqualTo(CourseStatus.DRAFT);
+    assertThat(result.version()).isEqualTo(1L);
+    assertThat(result.transport()).isNull();
+    assertThat(result.places()).hasSize(1);
+    assertThat(result.places().get(0).coursePlaceId()).isEqualTo(501);
+    assertThat(result.places().get(0).placeId()).isEqualTo(12);
+    assertThat(result.places().get(0).order()).isEqualTo(1);
+    assertThat(result.places().get(0).stayMinutes()).isEqualTo(30);
+  }
+
+  @Test
+  @DisplayName("기존 DRAFT 갱신 시 이동수단만 전달하고 places를 생략하면 기존 방문 목록을 유지하고 버전을 1 증가시킨다")
+  void updatesExistingDraftTransportOnlyWhilePreservingPlaces() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.CAR, baseTime, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, null);
+    ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
+    existingCourse.getCoursePlaces().add(existingPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101, false, null, false, null, true, CourseTransport.WALKING, null);
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.created()).isFalse();
+    assertThat(result.version()).isEqualTo(2L);
+    assertThat(result.transport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(result.places()).hasSize(1);
+    assertThat(result.places().get(0).coursePlaceId()).isEqualTo(501);
+    assertThat(result.places().get(0).stayMinutes()).isNull();
+    verify(courses)
+        .updateDraft(
+            eq(101),
+            eq(baseTime),
+            eq(null),
+            eq(CourseTransport.WALKING),
+            eq(2L),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("기존 DRAFT 갱신 시 다른 코스에 속한 coursePlaceId를 전달하면 INVALID_COURSE_PLACE_ID 예외를 던진다")
+  void rejectsForeignCoursePlaceIdOnDraftUpdate() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course existingCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
+    existingCourse.getCoursePlaces().add(existingPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(12, 999, 1, true, 30)),
+            false,
+            null,
+            null);
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> service.saveDraft("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_COURSE_PLACE_ID);
+    verify(courses, never())
+        .updateDraft(
+            eq(101),
+            any(),
+            any(),
+            any(),
+            any(Long.class),
+            any(),
+            any(),
+            any(),
+            any(),
+            any(),
+            any());
+  }
+
+  @Test
+  @DisplayName("기존 DRAFT 갱신 시 기존 coursePlaceId에 다른 placeId를 전달하면 직접 교체를 거절한다")
+  void rejectsPlaceReplacementOnExistingCoursePlaceId() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course existingCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
+    existingCourse.getCoursePlaces().add(existingPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(99, 501, 1, true, 30)),
+            false,
+            null,
+            null);
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> service.saveDraft("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_COURSE_PLACE_ID);
+  }
+
+  @Test
+  @DisplayName("확정(ACTIVE) 상태의 코스는 임시저장 갱신을 거부한다")
+  void rejectsDraftUpdateForActiveCourse() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course activeCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    ReflectionTestUtils.setField(activeCourse, "courseId", 101);
+    ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(activeCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(101, false, null, false, null, true, CourseTransport.CAR, null);
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> service.saveDraft("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.CANNOT_EDIT_ACTIVE_COURSE);
+  }
+
+  @Test
+  @DisplayName("기존 DRAFT 갱신 시 conditions에 null 필드를 보내면 해당 조건을 초기화한다")
+  void clearsConditionsWhenExplicitlyNullOnDraftUpdate() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course existingCourse =
+        Course.createDraftForSave(
+            "owner-member", CourseTransport.CAR, baseTime, baseTime.plusHours(2), baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            true,
+            new SaveCourseDraftConditionsCommand(true, null, true, null, true, null, false, null),
+            false,
+            null,
+            true,
+            null,
+            null);
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.version()).isEqualTo(2L);
+    assertThat(result.transport()).isNull();
+    verify(courses)
+        .updateDraft(
+            eq(101),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(2L),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("예상 이동시간의 basedOnVersion이 현재 버전과 일치하면 버전을 올리지 않고 합계와 만료시각을 저장한다")
+  void savesTimeEstimateWhenBasedOnVersionMatches() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    ReflectionTestUtils.setField(existingCourse, "version", 2L);
+    CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    CoursePlace secondPlace = CoursePlace.create(existingCourse, 34, 2, 60);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
+    existingCourse.getCoursePlaces().add(firstPlace);
+    existingCourse.getCoursePlaces().add(secondPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(2L, 25, calculatedAt));
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.created()).isFalse();
+    assertThat(result.version()).isEqualTo(2L);
+    verify(courses)
+        .updateTimeEstimate(
+            eq(101),
+            eq(25),
+            eq(115),
+            eq(2L),
+            eq(calculatedAt),
+            eq(calculatedAt.plusHours(24)),
+            any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("예상 이동시간의 basedOnVersion이 현재 버전과 다르면 저장하지 않고 폐기한다")
+  void discardsTimeEstimateWhenBasedOnVersionDoesNotMatch() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    ReflectionTestUtils.setField(existingCourse, "version", 3L);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(2L, 25, calculatedAt));
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.version()).isEqualTo(3L);
+    verify(courses, never())
+        .updateTimeEstimate(eq(101), anyInt(), any(), any(Long.class), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("체류시간이 미입력(null)인 방문이 있으면 이동시간은 저장하되 총 예상시간은 null로 저장한다")
+  void storesNullEstimatedTotalWhenAnyStayMinuteIsNull() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    CoursePlace secondPlace = CoursePlace.create(existingCourse, 34, 2, null);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
+    existingCourse.getCoursePlaces().add(firstPlace);
+    existingCourse.getCoursePlaces().add(secondPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(1L, 20, calculatedAt));
+
+    // when
+    service.saveDraft("owner-member", command);
+
+    // then
+    verify(courses)
+        .updateTimeEstimate(
+            eq(101),
+            eq(20),
+            eq(null),
+            eq(1L),
+            eq(calculatedAt),
+            eq(calculatedAt.plusHours(24)),
+            any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("장소 구성과 순서·이동수단 변경 없이 체류시간만 수정하면 기존 이동시간을 유지하고 총 예상시간을 재계산한다")
+  void recalculatesEstimatedTotalWhenOnlyStayMinutesChange() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    LocalDateTime expiresAt = calculatedAt.plusHours(24);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    ReflectionTestUtils.setField(existingCourse, "version", 2L);
+    ReflectionTestUtils.setField(existingCourse, "totalTravelMinutes", 20);
+    ReflectionTestUtils.setField(existingCourse, "estimatedTotalMinutes", 110);
+    ReflectionTestUtils.setField(existingCourse, "timeEstimateVersion", 2L);
+    ReflectionTestUtils.setField(existingCourse, "timeCalculatedAt", calculatedAt);
+    ReflectionTestUtils.setField(existingCourse, "timeExpiresAt", expiresAt);
+    CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    CoursePlace secondPlace = CoursePlace.create(existingCourse, 34, 2, 60);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
+    existingCourse.getCoursePlaces().add(firstPlace);
+    existingCourse.getCoursePlaces().add(secondPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            true,
+            List.of(
+                new SaveCourseDraftPlaceCommand(12, 501, 1, true, 45),
+                new SaveCourseDraftPlaceCommand(34, 502, 2, true, 60)),
+            false,
+            null,
+            null);
+
+    // when
+    SaveCourseDraftResult result = service.saveDraft("owner-member", command);
+
+    // then
+    assertThat(result.version()).isEqualTo(3L);
+    verify(courses)
+        .updateDraft(
+            eq(101),
+            eq(null),
+            eq(null),
+            eq(CourseTransport.WALKING),
+            eq(3L),
+            eq(20),
+            eq(125),
+            eq(2L),
+            eq(calculatedAt),
+            eq(expiresAt),
+            any(LocalDateTime.class));
   }
 }

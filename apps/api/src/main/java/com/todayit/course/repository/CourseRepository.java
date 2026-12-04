@@ -335,6 +335,84 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
+   * 임시저장 코스의 일정, 이동수단, 편집 버전, 예상시간 스냅샷 및 수정 시각을 갱신합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param startAt 방문 시작 일시, 미입력 시 null
+   * @param endAt 방문 종료 일시, 미입력 시 null
+   * @param transport 이동수단, 미입력 시 null
+   * @param version 갱신할 편집 버전
+   * @param totalTravelMinutes 저장할 이동시간 합계(분), 무효화 시 null
+   * @param estimatedTotalMinutes 저장할 총 예상시간(분), 미확인·무효화 시 null
+   * @param timeEstimateVersion 이동시간 계산 기준 편집 버전, 무효화 시 null
+   * @param timeCalculatedAt 이동시간 계산 시각, 무효화 시 null
+   * @param timeExpiresAt 이동시간 만료 시각, 무효화 시 null
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.startAt = :startAt,
+          c.endAt = :endAt,
+          c.transport = :transport,
+          c.version = :version,
+          c.totalTravelMinutes = :totalTravelMinutes,
+          c.estimatedTotalMinutes = :estimatedTotalMinutes,
+          c.timeEstimateVersion = :timeEstimateVersion,
+          c.timeCalculatedAt = :timeCalculatedAt,
+          c.timeExpiresAt = :timeExpiresAt,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int updateDraft(
+      @Param("courseId") int courseId,
+      @Param("startAt") LocalDateTime startAt,
+      @Param("endAt") LocalDateTime endAt,
+      @Param("transport") CourseTransport transport,
+      @Param("version") long version,
+      @Param("totalTravelMinutes") Integer totalTravelMinutes,
+      @Param("estimatedTotalMinutes") Integer estimatedTotalMinutes,
+      @Param("timeEstimateVersion") Long timeEstimateVersion,
+      @Param("timeCalculatedAt") LocalDateTime timeCalculatedAt,
+      @Param("timeExpiresAt") LocalDateTime timeExpiresAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 편집 버전을 변경하지 않고 임시저장 코스의 예상 이동시간 스냅샷을 갱신합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param totalTravelMinutes 장소 간 이동시간 합계(분)
+   * @param estimatedTotalMinutes 총 예상시간(분, 체류시간 미입력 시 null)
+   * @param timeEstimateVersion 이동시간 계산 기준 편집 버전
+   * @param timeCalculatedAt 이동시간 계산 시각
+   * @param timeExpiresAt 이동시간 만료 시각
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.totalTravelMinutes = :totalTravelMinutes,
+          c.estimatedTotalMinutes = :estimatedTotalMinutes,
+          c.timeEstimateVersion = :timeEstimateVersion,
+          c.timeCalculatedAt = :timeCalculatedAt,
+          c.timeExpiresAt = :timeExpiresAt,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int updateTimeEstimate(
+      @Param("courseId") int courseId,
+      @Param("totalTravelMinutes") int totalTravelMinutes,
+      @Param("estimatedTotalMinutes") Integer estimatedTotalMinutes,
+      @Param("timeEstimateVersion") long timeEstimateVersion,
+      @Param("timeCalculatedAt") LocalDateTime timeCalculatedAt,
+      @Param("timeExpiresAt") LocalDateTime timeExpiresAt,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
    * 코스의 이동수단을 변경합니다.
    *
    * @param courseId 코스 식별자

@@ -1,6 +1,7 @@
 package com.todayit.course.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.todayit.course.entity.Course;
@@ -515,5 +516,94 @@ class CourseCreationRepositoryTest {
     assertThat(oldest.getContent())
         .extracting(Course::getCourseId)
         .containsExactly(middleDraft.getCourseId(), oldestCreatedUpdatedLater.getCourseId());
+  }
+
+  @Test
+  @DisplayName("임시저장 코스의 버전과 일정 및 이동수단을 updateDraft로 갱신하고 영속화한다")
+  void updatesDraftVersionAndFieldsViaUpdateDraft() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft = Course.createDraftForSave("member-1", null, null, null, createdAt);
+    draft.getCoursePlaces().add(CoursePlace.create(draft, 12, 1, 30));
+    draft.getCoursePlaces().add(CoursePlace.create(draft, 34, 2, 45));
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    int firstCoursePlaceId = saved.getCoursePlaces().get(0).getCoursePlaceId();
+    int secondCoursePlaceId = saved.getCoursePlaces().get(1).getCoursePlaceId();
+    entities.clear();
+
+    LocalDateTime startAt = LocalDateTime.of(2026, 12, 2, 11, 0);
+    LocalDateTime endAt = LocalDateTime.of(2026, 12, 2, 15, 0);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+
+    // when
+    Course locked = courses.findByIdAndMemberIdForUpdate(courseId, "member-1").orElseThrow();
+    locked.getCoursePlaces().forEach(cp -> cp.setOrder(-cp.getOrder()));
+    courses.saveAndFlush(locked);
+    locked.getCoursePlaces().stream()
+        .filter(cp -> cp.getCoursePlaceId() == secondCoursePlaceId)
+        .findFirst()
+        .orElseThrow()
+        .setOrder(1);
+    locked.getCoursePlaces().stream()
+        .filter(cp -> cp.getCoursePlaceId() == firstCoursePlaceId)
+        .findFirst()
+        .orElseThrow()
+        .setOrder(2);
+    courses.saveAndFlush(locked);
+    courses.updateDraft(
+        courseId,
+        startAt,
+        endAt,
+        CourseTransport.WALKING,
+        2L,
+        null,
+        null,
+        null,
+        null,
+        null,
+        updatedAt);
+    entities.clear();
+
+    // then
+    Course reloaded = courses.findByIdWithPlaces(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(2L);
+    assertThat(reloaded.getTransport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(reloaded.getStartAt()).isEqualTo(startAt);
+    assertThat(reloaded.getEndAt()).isEqualTo(endAt);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+    assertThat(reloaded.getCoursePlaces())
+        .extracting(CoursePlace::getCoursePlaceId, CoursePlace::getOrder)
+        .containsExactlyInAnyOrder(tuple(secondCoursePlaceId, 1), tuple(firstCoursePlaceId, 2));
+  }
+
+  @Test
+  @DisplayName("예상 이동시간 스냅샷을 updateTimeEstimate로 저장하면 편집 버전은 유지되고 시간 컬럼이 영속화된다")
+  void persistsTimeEstimateSnapshotWithoutChangingVersion() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    entities.clear();
+
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    LocalDateTime expiresAt = calculatedAt.plusHours(24);
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 10, 6);
+
+    // when
+    courses.updateTimeEstimate(courseId, 25, 115, 1L, calculatedAt, expiresAt, updatedAt);
+    entities.clear();
+
+    // then
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(1L);
+    assertThat(reloaded.getTotalTravelMinutes()).isEqualTo(25);
+    assertThat(reloaded.getEstimatedTotalMinutes()).isEqualTo(115);
+    assertThat(reloaded.getTimeEstimateVersion()).isEqualTo(1L);
+    assertThat(reloaded.getTimeCalculatedAt()).isEqualTo(calculatedAt);
+    assertThat(reloaded.getTimeExpiresAt()).isEqualTo(expiresAt);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
   }
 }

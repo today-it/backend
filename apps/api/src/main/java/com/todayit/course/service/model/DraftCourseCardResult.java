@@ -11,6 +11,7 @@ import java.util.List;
  *
  * @param courseId 코스 식별자
  * @param status 코스 상태 (DRAFT)
+ * @param version 저장된 초안 버전
  * @param thumbnailUrl 대표 썸네일 이미지 URL, 없으면 null
  * @param region 코스 지역 요약 정보, 없으면 null
  * @param transport 저장된 이동수단, 미입력 시 null
@@ -24,6 +25,7 @@ import java.util.List;
 public record DraftCourseCardResult(
     int courseId,
     CourseStatus status,
+    long version,
     String thumbnailUrl,
     RegionSummaryResult region,
     CourseTransport transport,
@@ -39,6 +41,7 @@ public record DraftCourseCardResult(
    *
    * @param courseId 코스 식별자
    * @param status 코스 상태
+   * @param version 저장된 초안 버전
    * @param thumbnailUrl 대표 썸네일 이미지 URL
    * @param region 코스 지역 요약 정보
    * @param transport 저장된 이동수단

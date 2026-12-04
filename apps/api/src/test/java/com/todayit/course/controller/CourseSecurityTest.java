@@ -240,4 +240,24 @@ class CourseSecurityTest {
         .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
     verifyNoInteractions(facade);
   }
+
+  @Test
+  @DisplayName("코스 임시저장 요청은 비회원 요청을 거부한다")
+  void rejectsAnonymousSaveCourseDraft() throws Exception {
+    // given
+    String request = "{\"places\":[{\"placeId\":12,\"order\":1}]}";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    verifyNoInteractions(facade);
+  }
 }

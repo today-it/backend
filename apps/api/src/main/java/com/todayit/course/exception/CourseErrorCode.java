@@ -35,14 +35,32 @@ public enum CourseErrorCode implements ErrorCode {
   /** 코스 내 장소를 찾을 수 없는 경우입니다. */
   COURSE_PLACE_NOT_FOUND("COURSE_PLACE_NOT_FOUND", "코스 내 장소를 찾을 수 없습니다.", ErrorStatus.NOT_FOUND),
 
+  /** 코스 식별자가 유효하지 않은 경우입니다. */
+  INVALID_COURSE_ID("INVALID_COURSE_ID", "코스 식별자는 1 이상이어야 합니다."),
+
   /** 장소 식별자가 누락되었거나 유효하지 않은 경우입니다. */
   INVALID_PLACE_ID("INVALID_PLACE_ID", "장소 식별자는 1 이상이어야 합니다."),
+
+  /** 코스 장소 식별자가 유효하지 않거나 중복되었거나 다른 코스에 속한 경우입니다. */
+  INVALID_COURSE_PLACE_ID("INVALID_COURSE_PLACE_ID", "코스 장소 식별자가 올바르지 않습니다."),
 
   /** 방문 순서가 유효하지 않은 경우입니다. */
   INVALID_ORDER("INVALID_COURSE_PLACE_ORDER", "방문 순서는 1 이상이어야 합니다."),
 
   /** 체류 시간이 유효 범위를 벗어난 경우입니다. */
   INVALID_STAY_MINUTE("INVALID_STAY_MINUTE", "체류 시간은 0분 이상 1440분 이하이어야 합니다."),
+
+  /** 임시저장 체류 시간이 유효 범위(1~600분)를 벗어난 경우입니다. */
+  INVALID_DRAFT_STAY_MINUTE("INVALID_DRAFT_STAY_MINUTE", "체류 시간은 1분 이상 600분 이하이어야 합니다."),
+
+  /** 임시저장 방문 장소 목록이 누락되었거나 null인 경우입니다. */
+  INVALID_DRAFT_PLACES("INVALID_DRAFT_PLACES", "임시저장 방문 장소 목록이 올바르지 않습니다."),
+
+  /** 임시저장 요청에 AI 생성 필드나 확정 전 공개 범위 등 허용되지 않은 필드가 포함된 경우입니다. */
+  UNSUPPORTED_DRAFT_FIELD("UNSUPPORTED_DRAFT_FIELD", "임시저장 요청에 허용되지 않은 필드가 포함되어 있습니다."),
+
+  /** 임시저장 요청의 예상 이동시간 형식이 잘못되었거나 다른 수정 필드와 혼합된 경우입니다. */
+  INVALID_TIME_ESTIMATE("INVALID_DRAFT_TIME_ESTIMATE", "예상 이동시간 요청이 올바르지 않습니다."),
 
   /** 동일한 장소를 허용 횟수(최대 2회)를 초과하여 추가하려는 경우입니다. */
   MAX_PLACE_DUPLICATION_EXCEEDED(

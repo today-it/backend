@@ -12,6 +12,8 @@ import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
@@ -33,6 +35,7 @@ import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -337,6 +340,7 @@ public class CourseFacade implements MemberCourseQueryService {
         courseId,
         copiedCourse.getTitle(),
         copiedCourse.getStatus(),
+        copiedCourse.getVersion(),
         places,
         copiedCourse.getCreatedAt());
   }
@@ -631,6 +635,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   return new DraftCourseCardResult(
                       course.getCourseId(),
                       course.getStatus(),
+                      course.getVersion(),
                       thumbnailUrl,
                       regionSummary,
                       course.getTransport(),
@@ -802,6 +807,40 @@ public class CourseFacade implements MemberCourseQueryService {
     UpdateCourseTransportResult result =
         courseCommandService.updateCourseTransport(memberId, courseId, transport);
     LOG.info("코스 이동수단 변경 조정 완료: courseId={}, transport={}", result.courseId(), result.transport());
+    return result;
+  }
+
+  /**
+   * 코스 임시저장 생성 또는 갱신을 조정합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 검증된 임시저장 명령
+   * @return 임시저장 처리 결과
+   * @throws CourseException 새로 추가할 장소가 없거나 비활성·삭제된 경우 / 대상 코스가 없거나 수정 불가 상태인 경우
+   */
+  @Transactional
+  public SaveCourseDraftResult saveDraft(String memberId, SaveCourseDraftCommand command) {
+    if (command.placesPresent() && command.places() != null && !command.places().isEmpty()) {
+      List<Integer> newPlaceIds =
+          command.places().stream()
+              .filter(place -> place.coursePlaceId() == null)
+              .map(SaveCourseDraftPlaceCommand::placeId)
+              .distinct()
+              .toList();
+      if (!newPlaceIds.isEmpty()) {
+        Map<Integer, CoursePlaceItem> activePlaces =
+            placeCourseQueryService.findPlacesByIds(newPlaceIds);
+        if (activePlaces.size() != newPlaceIds.size()) {
+          throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
+        }
+      }
+    }
+    SaveCourseDraftResult result = courseCommandService.saveDraft(memberId, command);
+    LOG.info(
+        "코스 임시저장 조정 완료: courseId={}, created={}, version={}",
+        result.courseId(),
+        result.created(),
+        result.version());
     return result;
   }
 }

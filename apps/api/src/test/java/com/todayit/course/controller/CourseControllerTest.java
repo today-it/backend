@@ -24,6 +24,9 @@ import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
+import com.todayit.course.service.command.SaveCourseDraftCommand;
+import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
+import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceResult;
@@ -40,6 +43,8 @@ import com.todayit.course.service.model.CreateCourseResult;
 import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
 import com.todayit.course.service.model.RemoveCoursePlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftPlaceResult;
+import com.todayit.course.service.model.SaveCourseDraftResult;
 import com.todayit.course.service.model.UpdateCourseConditionsResult;
 import com.todayit.course.service.model.UpdateCoursePlaceOrdersResult;
 import com.todayit.course.service.model.UpdateCourseTransportResult;
@@ -53,6 +58,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -1112,7 +1119,7 @@ class CourseControllerTest {
     // given
     LocalDateTime now = LocalDateTime.of(2026, 11, 19, 12, 0);
     when(courseFacade.copyCourse("member-1", 1))
-        .thenReturn(new CopyCourseResult(2, 1, null, CourseStatus.DRAFT, List.of(), now));
+        .thenReturn(new CopyCourseResult(2, 1, null, CourseStatus.DRAFT, 1L, List.of(), now));
 
     // when
     ResultActions result =
@@ -1128,6 +1135,7 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.originalCourseId").value(1))
         .andExpect(jsonPath("$.data.title").doesNotExist())
         .andExpect(jsonPath("$.data.status").value("DRAFT"))
+        .andExpect(jsonPath("$.data.version").value(1))
         .andExpect(jsonPath("$.data.places").isArray())
         .andExpect(jsonPath("$.data.createdAt").exists());
     verify(courseFacade).copyCourse("member-1", 1);
@@ -1936,6 +1944,7 @@ class CourseControllerTest {
         new DraftCourseCardResult(
             10,
             CourseStatus.DRAFT,
+            2L,
             "https://example.com/images/place-1.jpg",
             new RegionSummaryResult("11", "서울특별시", "110", "종로구"),
             CourseTransport.WALKING,
@@ -1961,6 +1970,7 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.content.length()").value(1))
         .andExpect(jsonPath("$.data.content[0].courseId").value(10))
         .andExpect(jsonPath("$.data.content[0].status").value("DRAFT"))
+        .andExpect(jsonPath("$.data.content[0].version").value(2))
         .andExpect(
             jsonPath("$.data.content[0].thumbnailUrl")
                 .value("https://example.com/images/place-1.jpg"))
@@ -2068,6 +2078,477 @@ class CourseControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("최초 코스 임시저장 요청 시 201 Created와 발급된 courseId, version, 방문 목록을 반환한다")
+  void createsDraftCourseOnFirstSave() throws Exception {
+    // given
+    LocalDateTime savedAt = LocalDateTime.of(2026, 11, 15, 10, 0);
+    SaveCourseDraftResult draftResult =
+        new SaveCourseDraftResult(
+            101,
+            true,
+            CourseStatus.DRAFT,
+            1L,
+            null,
+            List.of(new SaveCourseDraftPlaceResult(12, 501, 1, 30)),
+            savedAt);
+    when(courseFacade.saveDraft(eq("member-1"), any(SaveCourseDraftCommand.class)))
+        .thenReturn(draftResult);
+    String request =
+        """
+        {
+          "places": [
+            {
+              "placeId": 12,
+              "order": 1
+            }
+          ]
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.courseId").value(101))
+        .andExpect(jsonPath("$.data.status").value("DRAFT"))
+        .andExpect(jsonPath("$.data.version").value(1))
+        .andExpect(jsonPath("$.data.transport").isEmpty())
+        .andExpect(jsonPath("$.data.places.length()").value(1))
+        .andExpect(jsonPath("$.data.places[0].placeId").value(12))
+        .andExpect(jsonPath("$.data.places[0].coursePlaceId").value(501))
+        .andExpect(jsonPath("$.data.places[0].order").value(1))
+        .andExpect(jsonPath("$.data.places[0].stayMinutes").value(30))
+        .andExpect(jsonPath("$.data.savedAt").exists());
+    SaveCourseDraftCommand expected =
+        new SaveCourseDraftCommand(
+            null,
+            false,
+            null,
+            true,
+            List.of(new SaveCourseDraftPlaceCommand(12, null, 1, false, null)),
+            false,
+            null,
+            null);
+    verify(courseFacade).saveDraft("member-1", expected);
+  }
+
+  @Test
+  @DisplayName("기존 임시저장 코스의 이동수단만 변경할 때 places를 생략하면 200 OK를 반환한다")
+  void updatesExistingDraftTransportWithoutPlaces() throws Exception {
+    // given
+    LocalDateTime savedAt = LocalDateTime.of(2026, 11, 15, 10, 5);
+    SaveCourseDraftResult draftResult =
+        new SaveCourseDraftResult(
+            101,
+            false,
+            CourseStatus.DRAFT,
+            2L,
+            CourseTransport.WALKING,
+            List.of(new SaveCourseDraftPlaceResult(12, 501, 1, 30)),
+            savedAt);
+    when(courseFacade.saveDraft(eq("member-1"), any(SaveCourseDraftCommand.class)))
+        .thenReturn(draftResult);
+    String request =
+        """
+        {
+          "courseId": 101,
+          "transport": "WALKING"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.courseId").value(101))
+        .andExpect(jsonPath("$.data.version").value(2))
+        .andExpect(jsonPath("$.data.transport").value("WALKING"))
+        .andExpect(jsonPath("$.data.places[0].coursePlaceId").value(501));
+    SaveCourseDraftCommand expected =
+        new SaveCourseDraftCommand(
+            101, false, null, false, null, true, CourseTransport.WALKING, null);
+    verify(courseFacade).saveDraft("member-1", expected);
+  }
+
+  @Test
+  @DisplayName("기존 임시저장 갱신 시 places 빈 배열과 conditions null을 전달하면 초기화 명령으로 전달한다")
+  void updatesExistingDraftWithEmptyPlacesAndNullConditions() throws Exception {
+    // given
+    LocalDateTime savedAt = LocalDateTime.of(2026, 11, 15, 10, 10);
+    SaveCourseDraftResult draftResult =
+        new SaveCourseDraftResult(101, false, CourseStatus.DRAFT, 3L, null, List.of(), savedAt);
+    when(courseFacade.saveDraft(eq("member-1"), any(SaveCourseDraftCommand.class)))
+        .thenReturn(draftResult);
+    String request =
+        """
+        {
+          "courseId": 101,
+          "conditions": null,
+          "places": [],
+          "transport": null
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.places").isEmpty())
+        .andExpect(jsonPath("$.data.transport").isEmpty());
+    SaveCourseDraftCommand expected =
+        new SaveCourseDraftCommand(101, true, null, true, List.of(), true, null, null);
+    verify(courseFacade).saveDraft("member-1", expected);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청에 places가 명시적 null이면 400과 INVALID_DRAFT_PLACES를 반환한다")
+  void rejectsExplicitNullPlacesOnSaveDraft() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "courseId": 101,
+          "places": null
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_DRAFT_PLACES"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("최초 임시저장 요청에 첫 방문이 없으면 400과 INVALID_DRAFT_PLACES를 반환한다")
+  void rejectsMissingFirstPlaceOnInitialDraftSave() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "transport": "CAR"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_DRAFT_PLACES"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"courseId\":101,\"title\":\"임시 제목\"}",
+        "{\"courseId\":101,\"themes\":[\"로맨틱\"]}",
+        "{\"courseId\":101,\"courseSummary\":\"소개글\"}",
+        "{\"courseId\":101,\"beforeVisit\":[\"예약 필수\"]}",
+        "{\"courseId\":101,\"visibility\":\"PUBLIC\"}"
+      })
+  @DisplayName("임시저장 요청에 AI 생성 필드나 공개 범위가 포함되면 400과 UNSUPPORTED_DRAFT_FIELD를 반환한다")
+  void rejectsForbiddenFieldsOnSaveDraft(String request) throws Exception {
+    // given
+    UsernamePasswordAuthenticationToken auth =
+        new UsernamePasswordAuthenticationToken("member-1", null, List.of());
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("UNSUPPORTED_DRAFT_FIELD"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 601})
+  @DisplayName("임시저장 방문 체류 시간이 1~600분 범위를 벗어나면 400과 INVALID_DRAFT_STAY_MINUTE를 반환한다")
+  void rejectsOutOfRangeStayMinutesOnSaveDraft(int invalidStayMinutes) throws Exception {
+    // given
+    String request =
+        """
+        {
+          "places": [
+            {
+              "placeId": 12,
+              "order": 1,
+              "stayMinutes": %d
+            }
+          ]
+        }
+        """
+            .formatted(invalidStayMinutes);
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_DRAFT_STAY_MINUTE"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 방문 순서가 1부터 연속되지 않으면 400과 INVALID_COURSE_PLACE_ORDER를 반환한다")
+  void rejectsNonContiguousOrderOnSaveDraft() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "places": [
+            {"placeId": 12, "order": 1, "stayMinutes": 30},
+            {"placeId": 34, "order": 3, "stayMinutes": 30}
+          ]
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_COURSE_PLACE_ORDER"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 방문 목록에 같은 장소가 3회 이상 포함되면 400과 MAX_PLACE_DUPLICATION_EXCEEDED를 반환한다")
+  void rejectsMoreThanTwoDuplicatePlacesOnSaveDraft() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "places": [
+            {"placeId": 12, "order": 1, "stayMinutes": 30},
+            {"placeId": 12, "order": 2, "stayMinutes": 45},
+            {"placeId": 12, "order": 3, "stayMinutes": 60}
+          ]
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MAX_PLACE_DUPLICATION_EXCEEDED"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 갱신 시 중복된 coursePlaceId를 전달하면 400과 INVALID_COURSE_PLACE_ID를 반환한다")
+  void rejectsDuplicateCoursePlaceIdOnSaveDraft() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "courseId": 101,
+          "places": [
+            {"placeId": 12, "coursePlaceId": 501, "order": 1, "stayMinutes": 30},
+            {"placeId": 12, "coursePlaceId": 501, "order": 2, "stayMinutes": 45}
+          ]
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_COURSE_PLACE_ID"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("기존 임시저장 코스에 timeEstimate만 별도 전송하면 200 OK와 기존 버전을 반환한다")
+  void savesTimeEstimateSeparatelyOnSaveDraft() throws Exception {
+    // given
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 15, 10, 5);
+    SaveCourseDraftResult draftResult =
+        new SaveCourseDraftResult(
+            101,
+            false,
+            CourseStatus.DRAFT,
+            2L,
+            CourseTransport.WALKING,
+            List.of(new SaveCourseDraftPlaceResult(12, 501, 1, 30)),
+            calculatedAt);
+    when(courseFacade.saveDraft(eq("member-1"), any(SaveCourseDraftCommand.class)))
+        .thenReturn(draftResult);
+    String request =
+        """
+        {
+          "courseId": 101,
+          "timeEstimate": {
+            "basedOnVersion": 2,
+            "totalTravelMinutes": 25,
+            "calculatedAt": "2026-11-15T10:05:00"
+          }
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.courseId").value(101))
+        .andExpect(jsonPath("$.data.version").value(2));
+    SaveCourseDraftCommand expected =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(2L, 25, calculatedAt));
+    verify(courseFacade).saveDraft("member-1", expected);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청에 timeEstimate와 다른 수정 필드를 혼합하면 400과 INVALID_DRAFT_TIME_ESTIMATE를 반환한다")
+  void rejectsMixingTimeEstimateWithOtherDraftFields() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "courseId": 101,
+          "transport": "WALKING",
+          "timeEstimate": {
+            "basedOnVersion": 2,
+            "totalTravelMinutes": 25,
+            "calculatedAt": "2026-11-15T10:05:00"
+          }
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_DRAFT_TIME_ESTIMATE"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("임시저장 요청에 courseId 없이 timeEstimate를 보내거나 음수 이동시간이면 400을 반환한다")
+  void rejectsInvalidTimeEstimatePayloadOnSaveDraft() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "courseId": 101,
+          "timeEstimate": {
+            "basedOnVersion": 2,
+            "totalTravelMinutes": -5,
+            "calculatedAt": "2026-11-15T10:05:00"
+          }
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/drafts")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_DRAFT_TIME_ESTIMATE"));
     verifyNoInteractions(courseFacade);
   }
 }
