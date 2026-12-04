@@ -1982,6 +1982,42 @@ class CourseCommandServiceTest {
   }
 
   @Test
+  @DisplayName("체류시간 합계와 이동시간 합계가 int 범위를 초과하면 INVALID_TIME_ESTIMATE 예외를 던지고 저장하지 않는다")
+  void rejectsTimeEstimateWhenEstimatedTotalMinutesOverflowsInt() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    Course existingCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(existingCourse, "courseId", 101);
+    CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    existingCourse.getCoursePlaces().add(firstPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(existingCourse));
+
+    SaveCourseDraftCommand command =
+        new SaveCourseDraftCommand(
+            101,
+            false,
+            null,
+            false,
+            null,
+            false,
+            null,
+            new SaveCourseDraftTimeEstimateCommand(1L, Integer.MAX_VALUE, calculatedAt));
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> service.saveDraft("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_TIME_ESTIMATE);
+    verify(courses, never())
+        .updateTimeEstimate(eq(101), anyInt(), any(), any(Long.class), any(), any(), any());
+  }
+
+  @Test
   @DisplayName("장소 구성과 순서·이동수단 변경 없이 체류시간만 수정하면 기존 이동시간을 유지하고 총 예상시간을 재계산한다")
   void recalculatesEstimatedTotalWhenOnlyStayMinutesChange() {
     // given

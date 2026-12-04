@@ -1017,14 +1017,18 @@ public class CourseCommandService {
     if (coursePlaces.isEmpty()) {
       return null;
     }
-    int totalStayMinutes = 0;
+    long totalStayMinutes = 0L;
     for (CoursePlace coursePlace : coursePlaces) {
       if (coursePlace.getStayMinute() == null) {
         return null;
       }
       totalStayMinutes += coursePlace.getStayMinute();
     }
-    return totalStayMinutes + totalTravelMinutes;
+    long estimatedTotal = totalStayMinutes + totalTravelMinutes;
+    if (estimatedTotal > Integer.MAX_VALUE) {
+      throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
+    }
+    return (int) estimatedTotal;
   }
 
   private List<Integer> resolveRegionIds(String regionCode) {
