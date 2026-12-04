@@ -22,6 +22,7 @@ import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
@@ -30,6 +31,7 @@ import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceResult;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
@@ -2621,5 +2623,197 @@ class CourseControllerTest {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("COURSE_NOT_FOUND"));
+  }
+
+  @Test
+  @DisplayName("임시저장 코스를 최종 확정하면 200 OK와 ACTIVE 상태 및 생성된 코스 소개 정보를 반환한다")
+  void confirmsCourseSuccessfully() throws Exception {
+    // given
+    LocalDateTime confirmedAt = LocalDateTime.of(2026, 11, 15, 10, 30);
+    ConfirmCourseResult confirmResult =
+        new ConfirmCourseResult(
+            101,
+            "성수 카페 외 1곳 코스",
+            List.of("로맨틱", "감성적"),
+            "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            confirmedAt,
+            List.of("주말 방문 전 예약을 확인하세요."));
+    ConfirmCourseCommand expectedCommand =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    when(courseFacade.confirmCourse("member-1", expectedCommand)).thenReturn(confirmResult);
+    String request =
+        """
+        {
+          "coursePlaceIds": [501, 502],
+          "transport": "WALKING",
+          "visibility": "PUBLIC"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.courseId").value(101))
+        .andExpect(jsonPath("$.data.title").value("성수 카페 외 1곳 코스"))
+        .andExpect(jsonPath("$.data.themes[0]").value("로맨틱"))
+        .andExpect(jsonPath("$.data.themes[1]").value("감성적"))
+        .andExpect(jsonPath("$.data.courseSummary").value("성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다."))
+        .andExpect(jsonPath("$.data.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.data.visibility").value("PUBLIC"))
+        .andExpect(jsonPath("$.data.confirmedAt").value("2026-11-15T10:30:00"))
+        .andExpect(jsonPath("$.data.beforeVisit[0]").value("주말 방문 전 예약을 확인하세요."));
+    verify(courseFacade).confirmCourse("member-1", expectedCommand);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 coursePlaceIds가 2개 미만이면 400과 INVALID_CONFIRM_PLACES를 반환한다")
+  void rejectsConfirmWithFewerThanTwoCoursePlaceIds() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "coursePlaceIds": [501],
+          "transport": "WALKING",
+          "visibility": "PUBLIC"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_CONFIRM_PLACES"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 coursePlaceIds에 중복 식별자가 있으면 400과 INVALID_COURSE_PLACE_ID를 반환한다")
+  void rejectsConfirmWithDuplicateCoursePlaceIds() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "coursePlaceIds": [501, 501],
+          "transport": "WALKING",
+          "visibility": "PUBLIC"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_COURSE_PLACE_ID"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 visibility가 누락되면 400과 COURSE_VISIBILITY_REQUIRED를 반환한다")
+  void rejectsConfirmWithoutVisibility() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "coursePlaceIds": [501, 502],
+          "transport": "WALKING"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("COURSE_VISIBILITY_REQUIRED"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 transport가 누락되면 400과 COURSE_TRANSPORT_REQUIRED를 반환한다")
+  void rejectsConfirmWithoutTransport() throws Exception {
+    // given
+    String request =
+        """
+        {
+          "coursePlaceIds": [501, 502],
+          "visibility": "PUBLIC"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("COURSE_TRANSPORT_REQUIRED"));
+    verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("이미 확정된 코스를 다시 확정하려 하면 409와 COURSE_ALREADY_CONFIRMED를 반환한다")
+  void returnsConflictWhenCourseAlreadyConfirmed() throws Exception {
+    // given
+    when(courseFacade.confirmCourse(eq("member-1"), any(ConfirmCourseCommand.class)))
+        .thenThrow(new CourseException(CourseErrorCode.ALREADY_CONFIRMED));
+    String request =
+        """
+        {
+          "coursePlaceIds": [501, 502],
+          "transport": "WALKING",
+          "visibility": "PUBLIC"
+        }
+        """;
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("COURSE_ALREADY_CONFIRMED"));
   }
 }

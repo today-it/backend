@@ -287,4 +287,25 @@ class CourseSecurityTest {
         .andExpect(jsonPath("$.data.estimatedTotalMinutes").value(145));
     verify(facade).getCourseEstimatedTime(1, null);
   }
+
+  @Test
+  @DisplayName("코스 최종 확정은 비회원 요청을 거부한다")
+  void rejectsAnonymousCourseConfirm() throws Exception {
+    // given
+    String request =
+        "{\"coursePlaceIds\":[501,502],\"transport\":\"WALKING\",\"visibility\":\"PUBLIC\"}";
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            post("/api/v1/courses/101/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(request));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    verifyNoInteractions(facade);
+  }
 }

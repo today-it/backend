@@ -5,6 +5,7 @@ import com.todayit.common.pagination.PageResponse;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.common.response.ErrorResponse;
 import com.todayit.course.dto.request.AddCoursePlaceRequest;
+import com.todayit.course.dto.request.ConfirmCourseRequest;
 import com.todayit.course.dto.request.CourseRecommendationRequest;
 import com.todayit.course.dto.request.CourseSearchRequest;
 import com.todayit.course.dto.request.CreateCourseRequest;
@@ -15,6 +16,7 @@ import com.todayit.course.dto.request.UpdateCourseTransportRequest;
 import com.todayit.course.dto.request.UpdateCourseVisibilityRequest;
 import com.todayit.course.dto.response.AddCoursePlaceResponse;
 import com.todayit.course.dto.response.CancelCourseScrapResponse;
+import com.todayit.course.dto.response.ConfirmCourseResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
@@ -2044,5 +2046,138 @@ public interface CourseApiDocs {
   })
   ResponseEntity<CommonResponse<CourseEstimatedTimeResponse>> getCourseEstimatedTime(
       @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
+      @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 임시저장(DRAFT) 코스를 검증하고 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * @param courseId 확정할 코스 식별자
+   * @param request 최종 확정 요청 본문
+   * @param authentication 인증된 작성자 정보
+   * @return 최종 확정 결과 응답
+   */
+  @Operation(
+      summary = "코스 최종 확정",
+      description =
+          """
+          작성자 소유의 임시저장(`DRAFT`) 코스를 최종 확정(`ACTIVE`)하고 공개 범위를 설정합니다.
+
+          - `coursePlaceIds`는 최소 2개 이상이어야 하며, 저장된 `DRAFT`의 방문 순서 및 `coursePlaceId` 목록과 정확히 일치해야 합니다.
+          - `transport`는 저장된 `DRAFT`의 이동수단(`CAR`, `WALKING`, `PUBLIC_TRANSPORT`)과 일치해야 합니다.
+          - `visibility`는 확정 후 적용할 공개 범위(`PUBLIC`, `PRIVATE`)입니다.
+          - `title`, `themes`, `courseSummary`, `beforeVisit`은 요청으로 받지 않으며 서버(AI 생성기 연동 인터페이스)에서 생성·검증·저장합니다.
+          - 방문 날짜나 체류시간 미입력은 확정 차단 조건이 아닙니다.
+          - 생성·검증·저장 중 오류가 발생하면 트랜잭션을 롤백하여 기존 `DRAFT` 상태를 유지합니다.
+          """,
+      security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "코스 최종 확정 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {
+                              "success": true,
+                              "data": {
+                                "courseId": 101,
+                                "title": "성수 카페 외 1곳 코스",
+                                "themes": [],
+                                "courseSummary": "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+                                "status": "ACTIVE",
+                                "visibility": "PUBLIC",
+                                "confirmedAt": "2026-11-15T10:30:00",
+                                "beforeVisit": []
+                              }
+                            }
+                            """))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "요청 유효성 검증 실패 또는 저장된 DRAFT 정보와 불일치",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples = {
+                  @ExampleObject(
+                      name = "방문 목록 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_CONFIRM_PLACES","message":"확정할 방문 장소 목록이 저장된 임시저장 정보와 일치하지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "이동수단 불일치",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_CONFIRM_TRANSPORT","message":"확정할 이동수단이 저장된 임시저장 정보와 일치하지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "공개 범위 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_VISIBILITY_REQUIRED","message":"공개 범위는 필수입니다."}
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "401",
+        description = "인증 실패",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"UNAUTHORIZED","message":"인증이 필요합니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "404",
+        description = "코스가 없거나 작성자가 아님",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "409",
+        description = "이미 확정된 코스",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_ALREADY_CONFIRMED","message":"이미 확정된 코스입니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "소개 생성 실패 또는 서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_AI_GENERATION_FAILED","message":"코스 소개 생성에 실패했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<ConfirmCourseResponse>> confirmCourse(
+      @Parameter(description = "확정할 코스 식별자입니다.", example = "101", required = true) int courseId,
+      ConfirmCourseRequest request,
       @Parameter(hidden = true) Authentication authentication);
 }

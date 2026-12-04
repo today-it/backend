@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.todayit.course.ai.CourseSummaryGenerationResult;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -23,6 +24,7 @@ import com.todayit.course.repository.CourseMemberLikeRepository;
 import com.todayit.course.repository.CourseRepository;
 import com.todayit.course.repository.CourseScrapRepository;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
 import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
@@ -31,6 +33,8 @@ import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
+import com.todayit.course.service.model.ConfirmCourseResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CreateCourseResult;
@@ -2033,5 +2037,243 @@ class CourseCommandServiceTest {
             eq(calculatedAt),
             eq(expiresAt),
             any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("최종 확정 사전 검증 시 체류시간이나 일정이 미입력이더라도 DRAFT 순서와 이동수단이 일치하면 준비 정보를 반환한다")
+  void preparesConfirmationWhenDraftOrderAndTransportMatch() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    CoursePlace secondPlace = CoursePlace.create(draft, 20, 2, null);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
+    CoursePlace firstPlace = CoursePlace.create(draft, 10, 1, 60);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    draft.getCoursePlaces().add(secondPlace);
+    draft.getCoursePlaces().add(firstPlace);
+    Theme romantic = mock(Theme.class);
+    when(romantic.getName()).thenReturn("로맨틱");
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+    when(courses.findAllThemes()).thenReturn(List.of(romantic));
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+
+    // when
+    CourseConfirmPreparation preparation = service.prepareConfirmation("owner-member", command);
+
+    // then
+    assertThat(preparation.courseId()).isEqualTo(101);
+    assertThat(preparation.transport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(preparation.allowedThemes()).containsExactly("로맨틱");
+    assertThat(preparation.visits()).hasSize(2);
+    assertThat(preparation.visits().get(0).coursePlaceId()).isEqualTo(501);
+    assertThat(preparation.visits().get(0).placeId()).isEqualTo(10);
+    assertThat(preparation.visits().get(0).order()).isEqualTo(1);
+    assertThat(preparation.visits().get(0).stayMinutes()).isEqualTo(60);
+    assertThat(preparation.visits().get(1).coursePlaceId()).isEqualTo(502);
+    assertThat(preparation.visits().get(1).stayMinutes()).isNull();
+  }
+
+  @Test
+  @DisplayName("이미 확정(ACTIVE)된 코스를 확정하려 하면 ALREADY_CONFIRMED 예외를 던진다")
+  void rejectsConfirmingAlreadyActiveCourse() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course activeCourse =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(activeCourse, "courseId", 101);
+    ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
+        .thenReturn(Optional.of(activeCourse));
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class, () -> service.prepareConfirmation("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.ALREADY_CONFIRMED);
+  }
+
+  @Test
+  @DisplayName("저장된 DRAFT 이동수단이 없거나 요청과 다르면 INVALID_CONFIRM_TRANSPORT 예외를 던진다")
+  void rejectsConfirmWhenTransportMismatchesDraft() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.CAR, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class, () -> service.prepareConfirmation("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_CONFIRM_TRANSPORT);
+  }
+
+  @Test
+  @DisplayName("확정 요청의 coursePlaceIds 순서가 저장된 DRAFT와 다르면 INVALID_CONFIRM_PLACES 예외를 던진다")
+  void rejectsConfirmWhenCoursePlaceIdsOrderMismatchesDraft() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    CoursePlace firstPlace = CoursePlace.create(draft, 10, 1, 30);
+    ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
+    CoursePlace secondPlace = CoursePlace.create(draft, 20, 2, 30);
+    ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
+    draft.getCoursePlaces().add(firstPlace);
+    draft.getCoursePlaces().add(secondPlace);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(502, 501), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class, () -> service.prepareConfirmation("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_CONFIRM_PLACES);
+  }
+
+  @Test
+  @DisplayName("저장된 DRAFT에 동일 장소가 3회 이상 포함되어 있으면 MAX_PLACE_DUPLICATION_EXCEEDED 예외를 던진다")
+  void rejectsConfirmWhenDraftContainsMoreThanTwoDuplicatePlaces() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    for (int index = 1; index <= 3; index++) {
+      CoursePlace place = CoursePlace.create(draft, 10, index, 30);
+      ReflectionTestUtils.setField(place, "coursePlaceId", 500 + index);
+      draft.getCoursePlaces().add(place);
+    }
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502, 503), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class, () -> service.prepareConfirmation("owner-member", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.MAX_PLACE_DUPLICATION_EXCEEDED);
+  }
+
+  @Test
+  @DisplayName("생성 결과를 검증한 뒤 콘셉트를 교체하고 ACTIVE 상태와 공개 범위를 확정 저장한다")
+  void completesConfirmationAndPersistsActiveCourse() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    Theme romantic = mock(Theme.class);
+    when(romantic.getName()).thenReturn("로맨틱");
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+    when(courses.findThemesByNames(List.of("로맨틱"))).thenReturn(List.of(romantic));
+    when(courses.saveAndFlush(draft)).thenReturn(draft);
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseSummaryGenerationResult generated =
+        new CourseSummaryGenerationResult(
+            "  성수 카페 외 1곳 코스  ", List.of("로맨틱"), "  성수 카페 -> 서울숲 코스입니다.  ", List.of("  예약 확인  "));
+
+    // when
+    ConfirmCourseResult result = service.completeConfirmation("owner-member", command, generated);
+
+    // then
+    assertThat(result.courseId()).isEqualTo(101);
+    assertThat(result.title()).isEqualTo("성수 카페 외 1곳 코스");
+    assertThat(result.themes()).containsExactly("로맨틱");
+    assertThat(result.courseSummary()).isEqualTo("성수 카페 -> 서울숲 코스입니다.");
+    assertThat(result.status()).isEqualTo(CourseStatus.ACTIVE);
+    assertThat(result.visibility()).isEqualTo(CourseVisibility.PUBLIC);
+    assertThat(result.beforeVisit()).containsExactly("예약 확인");
+    assertThat(result.confirmedAt()).isNotNull();
+    assertThat(draft.getThemes()).hasSize(1);
+    verify(courses)
+        .confirmCourse(
+            eq(101),
+            eq("성수 카페 외 1곳 코스"),
+            eq("성수 카페 -> 서울숲 코스입니다."),
+            eq(List.of("예약 확인")),
+            eq(CourseStatus.ACTIVE),
+            eq(CourseVisibility.PUBLIC),
+            any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("생성된 제목이 40자를 초과하거나 허용되지 않은 콘셉트가 포함되면 AI_GENERATION_FAILED를 던진다")
+  void rejectsInvalidGeneratedSummaryWithoutConfirmingCourse() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseSummaryGenerationResult tooLongTitle =
+        new CourseSummaryGenerationResult("가".repeat(41), List.of(), "소개글", List.of());
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class,
+            () -> service.completeConfirmation("owner-member", command, tooLongTitle));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
+    verifyNoInteractions(courses);
+  }
+
+  @Test
+  @DisplayName("생성된 콘셉트에 DB 미등록 항목이 있으면 AI_GENERATION_FAILED를 던지고 확정 저장하지 않는다")
+  void rejectsUnregisteredGeneratedThemeOnCompleteConfirmation() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    ReflectionTestUtils.setField(draft, "courseId", 101);
+    when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
+    when(courses.findThemesByNames(List.of("없는테마"))).thenReturn(List.of());
+
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseSummaryGenerationResult generated =
+        new CourseSummaryGenerationResult("제목", List.of("없는테마"), "소개글", List.of());
+
+    // when
+    CourseException exception =
+        assertThrows(
+            CourseException.class,
+            () -> service.completeConfirmation("owner-member", command, generated));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
+    verify(courses, never()).confirmCourse(anyInt(), any(), any(), any(), any(), any(), any());
   }
 }

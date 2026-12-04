@@ -55,6 +55,14 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   List<Theme> findThemesByNames(@Param("names") List<String> names);
 
   /**
+   * 등록된 모든 콘셉트를 식별자 오름차순으로 조회합니다.
+   *
+   * @return 등록된 전체 콘셉트 목록
+   */
+  @Query("select theme from Theme theme order by theme.themeId asc")
+  List<Theme> findAllThemes();
+
+  /**
    * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 필터 조건으로 페이지 단위 조회합니다.
    *
    * @param regionIds 지역 필터에 해당하는 지역 식별자 목록
@@ -437,5 +445,38 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   int updateTransport(
       @Param("courseId") int courseId,
       @Param("transport") CourseTransport transport,
+      @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 임시저장 코스를 확정 상태(ACTIVE)로 전환하고 생성된 제목·소개글·방문 전 유의사항과 공개 범위를 저장합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param title 생성된 코스 제목
+   * @param courseSummary 생성된 코스 소개글
+   * @param beforeVisit 방문 전 유의사항 목록
+   * @param status 확정 후 코스 상태 (ACTIVE)
+   * @param visibility 설정할 공개 범위
+   * @param updatedAt 확정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.title = :title,
+          c.courseSummary = :courseSummary,
+          c.beforeVisit = :beforeVisit,
+          c.status = :status,
+          c.visibility = :visibility,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int confirmCourse(
+      @Param("courseId") int courseId,
+      @Param("title") String title,
+      @Param("courseSummary") String courseSummary,
+      @Param("beforeVisit") List<String> beforeVisit,
+      @Param("status") CourseStatus status,
+      @Param("visibility") CourseVisibility visibility,
       @Param("updatedAt") LocalDateTime updatedAt);
 }

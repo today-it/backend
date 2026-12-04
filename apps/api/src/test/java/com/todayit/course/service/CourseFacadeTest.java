@@ -6,11 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.common.pagination.PageResult;
+import com.todayit.course.ai.CourseSummaryGenerationInput;
+import com.todayit.course.ai.CourseSummaryGenerationResult;
+import com.todayit.course.ai.CourseSummaryGenerator;
+import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -21,6 +26,7 @@ import com.todayit.course.entity.Theme;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
@@ -29,9 +35,11 @@ import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import com.todayit.course.service.model.AddCoursePlaceResult;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
 import com.todayit.course.service.model.CourseCardResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
 import com.todayit.course.service.model.CourseEstimatedTimeResult;
@@ -77,6 +85,7 @@ class CourseFacadeTest {
   @Mock private PlaceCourseQueryService placeCourseQueryService;
   @Mock private CourseReactionQueryService courseReactionQueryService;
   @Mock private MemberCourseAuthorQueryService memberCourseAuthorQueryService;
+  @Mock private CourseSummaryGenerator courseSummaryGenerator;
 
   @InjectMocks private CourseFacade facade;
 
@@ -1063,5 +1072,93 @@ class CourseFacadeTest {
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.NOT_FOUND);
+  }
+
+  @Test
+  @DisplayName("코스 최종 확정 시 사전 검증, 장소 조회, 소개 생성, 확정 저장을 순서대로 조정한다")
+  void confirmsCourseOrchestratingPreparationGenerationAndCompletion() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, 90)),
+            List.of("로맨틱", "감성적"));
+    CoursePlaceItem firstPlace =
+        new CoursePlaceItem(10, "성수 카페", "CAFE", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CoursePlaceItem secondPlace =
+        new CoursePlaceItem(20, "서울숲", "PARK", "서울 성동구", BigDecimal.ONE, BigDecimal.TEN, null);
+    CourseSummaryGenerationResult generated =
+        new CourseSummaryGenerationResult(
+            "성수 카페 외 1곳 코스", List.of("감성적"), "성수 카페 -> 서울숲 코스입니다.", List.of("예약 확인"));
+    LocalDateTime confirmedAt = LocalDateTime.of(2026, 11, 15, 10, 30);
+    ConfirmCourseResult expected =
+        new ConfirmCourseResult(
+            101,
+            "성수 카페 외 1곳 코스",
+            List.of("감성적"),
+            "성수 카페 -> 서울숲 코스입니다.",
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            confirmedAt,
+            List.of("예약 확인"));
+
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
+        .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
+    CourseSummaryGenerationInput expectedInput =
+        new CourseSummaryGenerationInput(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseSummaryVisitInput(501, 10, "성수 카페", "CAFE", "서울 성동구", 1, 60),
+                new CourseSummaryVisitInput(502, 20, "서울숲", "PARK", "서울 성동구", 2, 90)),
+            List.of("로맨틱", "감성적"));
+    when(courseSummaryGenerator.generate(expectedInput)).thenReturn(generated);
+    when(courses.completeConfirmation("member-1", command, generated)).thenReturn(expected);
+
+    // when
+    ConfirmCourseResult result = facade.confirmCourse("member-1", command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(courses).prepareConfirmation("member-1", command);
+    verify(placeCourseQueryService).findPlacesByIds(List.of(10, 20));
+    verify(courseSummaryGenerator).generate(expectedInput);
+    verify(courses).completeConfirmation("member-1", command, generated);
+  }
+
+  @Test
+  @DisplayName("코스 소개 생성 중 런타임 오류가 발생하면 AI_GENERATION_FAILED를 던지고 확정 저장을 호출하지 않는다")
+  void wrapsGeneratorFailureIntoAiGenerationFailedAndSkipsCompletion() {
+    // given
+    ConfirmCourseCommand command =
+        new ConfirmCourseCommand(
+            101, List.of(501, 502), CourseTransport.WALKING, CourseVisibility.PUBLIC);
+    CourseConfirmPreparation preparation =
+        new CourseConfirmPreparation(
+            101,
+            CourseTransport.WALKING,
+            List.of(
+                new CourseConfirmPreparation.VisitSnapshot(501, 10, 1, 60),
+                new CourseConfirmPreparation.VisitSnapshot(502, 20, 2, null)),
+            List.of("로맨틱"));
+    when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
+    when(placeCourseQueryService.findPlacesByIds(List.of(10, 20))).thenReturn(Map.of());
+    when(courseSummaryGenerator.generate(any(CourseSummaryGenerationInput.class)))
+        .thenThrow(new IllegalStateException("provider timeout"));
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.confirmCourse("member-1", command));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
+    verify(courses, never()).completeConfirmation(any(), any(), any());
   }
 }

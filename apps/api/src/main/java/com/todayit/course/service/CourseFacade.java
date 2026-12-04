@@ -1,6 +1,10 @@
 package com.todayit.course.service;
 
 import com.todayit.common.pagination.PageResult;
+import com.todayit.course.ai.CourseSummaryGenerationInput;
+import com.todayit.course.ai.CourseSummaryGenerationResult;
+import com.todayit.course.ai.CourseSummaryGenerator;
+import com.todayit.course.ai.CourseSummaryVisitInput;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
@@ -10,6 +14,7 @@ import com.todayit.course.entity.RegionCourse;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CourseSearchCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
@@ -18,10 +23,12 @@ import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
 import com.todayit.course.service.model.AddCoursePlaceResult;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
 import com.todayit.course.service.model.CourseEstimatedTimeResult;
@@ -71,9 +78,10 @@ public class CourseFacade implements MemberCourseQueryService {
   private final PlaceCourseQueryService placeCourseQueryService;
   private final CourseReactionQueryService courseReactionQueryService;
   private final MemberCourseAuthorQueryService memberCourseAuthorQueryService;
+  private final CourseSummaryGenerator courseSummaryGenerator;
 
   /**
-   * 지역 조회, 코스 저장·조회, 장소 조회, 반응 조회 및 작성자 조회 서비스를 받습니다.
+   * 지역 조회, 코스 저장·조회, 장소 조회, 반응 조회, 작성자 조회 및 코스 소개 생성 서비스를 받습니다.
    *
    * @param regionQueryService 지역 검증 서비스
    * @param courseCommandService 코스 저장 서비스
@@ -81,6 +89,7 @@ public class CourseFacade implements MemberCourseQueryService {
    * @param placeCourseQueryService 장소 조회 서비스
    * @param courseReactionQueryService 코스 반응 조회 서비스
    * @param memberCourseAuthorQueryService 코스 작성자 프로필 조회 서비스
+   * @param courseSummaryGenerator 코스 소개 생성기
    */
   public CourseFacade(
       RegionQueryService regionQueryService,
@@ -88,13 +97,15 @@ public class CourseFacade implements MemberCourseQueryService {
       CourseQueryService courseQueryService,
       PlaceCourseQueryService placeCourseQueryService,
       CourseReactionQueryService courseReactionQueryService,
-      MemberCourseAuthorQueryService memberCourseAuthorQueryService) {
+      MemberCourseAuthorQueryService memberCourseAuthorQueryService,
+      CourseSummaryGenerator courseSummaryGenerator) {
     this.regionQueryService = regionQueryService;
     this.courseCommandService = courseCommandService;
     this.courseQueryService = courseQueryService;
     this.placeCourseQueryService = placeCourseQueryService;
     this.courseReactionQueryService = courseReactionQueryService;
     this.memberCourseAuthorQueryService = memberCourseAuthorQueryService;
+    this.courseSummaryGenerator = courseSummaryGenerator;
   }
 
   /**
@@ -910,6 +921,74 @@ public class CourseFacade implements MemberCourseQueryService {
         result.courseId(),
         result.created(),
         result.version());
+    return result;
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스의 방문 순서·이동수단을 검증하고 코스 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * <p>생성 또는 검증 중 오류가 발생하면 트랜잭션을 롤백하여 기존 DRAFT 상태를 유지합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @return 최종 확정 결과
+   * @throws CourseException 코스가 없거나 이미 확정되었거나 저장된 DRAFT 정보와 불일치하거나 소개 생성에 실패한 경우
+   */
+  @Transactional
+  public ConfirmCourseResult confirmCourse(String memberId, ConfirmCourseCommand command) {
+    CourseConfirmPreparation preparation =
+        courseCommandService.prepareConfirmation(memberId, command);
+    List<Integer> placeIds =
+        preparation.visits().stream()
+            .map(CourseConfirmPreparation.VisitSnapshot::placeId)
+            .distinct()
+            .toList();
+    Map<Integer, CoursePlaceItem> placeMap =
+        placeIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(placeIds);
+
+    List<CourseSummaryVisitInput> visitInputs =
+        preparation.visits().stream()
+            .map(
+                visit -> {
+                  CoursePlaceItem item = placeMap.get(visit.placeId());
+                  String name = item != null ? item.name() : "";
+                  String category = item != null ? item.category() : "";
+                  String address = item != null ? item.address() : "";
+                  return new CourseSummaryVisitInput(
+                      visit.coursePlaceId(),
+                      visit.placeId(),
+                      name,
+                      category,
+                      address,
+                      visit.order(),
+                      visit.stayMinutes());
+                })
+            .toList();
+
+    CourseSummaryGenerationInput generationInput =
+        new CourseSummaryGenerationInput(
+            preparation.courseId(),
+            preparation.transport(),
+            visitInputs,
+            preparation.allowedThemes());
+
+    CourseSummaryGenerationResult generated;
+    try {
+      generated = courseSummaryGenerator.generate(generationInput);
+    } catch (CourseException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      LOG.error("코스 소개 생성 중 오류가 발생했습니다: courseId={}", command.courseId(), e);
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+
+    ConfirmCourseResult result =
+        courseCommandService.completeConfirmation(memberId, command, generated);
+    LOG.info(
+        "코스 최종 확정 조정 완료: courseId={}, status={}, visibility={}",
+        result.courseId(),
+        result.status(),
+        result.visibility());
     return result;
   }
 }

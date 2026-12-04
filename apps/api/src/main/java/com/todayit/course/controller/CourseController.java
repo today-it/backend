@@ -6,6 +6,7 @@ import com.todayit.common.pagination.PaginationValidator;
 import com.todayit.common.response.CommonResponse;
 import com.todayit.course.controller.docs.CourseApiDocs;
 import com.todayit.course.dto.request.AddCoursePlaceRequest;
+import com.todayit.course.dto.request.ConfirmCourseRequest;
 import com.todayit.course.dto.request.CourseRecommendationRequest;
 import com.todayit.course.dto.request.CourseSearchRequest;
 import com.todayit.course.dto.request.CreateCourseRequest;
@@ -16,6 +17,7 @@ import com.todayit.course.dto.request.UpdateCourseTransportRequest;
 import com.todayit.course.dto.request.UpdateCourseVisibilityRequest;
 import com.todayit.course.dto.response.AddCoursePlaceResponse;
 import com.todayit.course.dto.response.CancelCourseScrapResponse;
+import com.todayit.course.dto.response.ConfirmCourseResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
@@ -35,6 +37,7 @@ import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseRecommendationFacade;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
+import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.DraftCourseCardResult;
 import com.todayit.course.service.model.MyCourseSort;
@@ -447,6 +450,32 @@ public class CourseController implements CourseApiDocs {
         courseId,
         response.basedOnVersion(),
         response.estimatedTotalMinutes());
+    return ResponseEntity.ok(CommonResponse.success(response));
+  }
+
+  /**
+   * 임시저장(DRAFT) 코스를 검증하고 소개 생성 후 ACTIVE 상태로 최종 확정합니다.
+   *
+   * @param courseId 확정할 코스 식별자
+   * @param request 최종 확정 요청 본문
+   * @param authentication 인증된 작성자 정보
+   * @return 최종 확정 결과 응답
+   */
+  @Override
+  @PostMapping("/{courseId}/confirm")
+  public ResponseEntity<CommonResponse<ConfirmCourseResponse>> confirmCourse(
+      @PathVariable int courseId,
+      @RequestBody ConfirmCourseRequest request,
+      Authentication authentication) {
+    request.validate();
+    ConfirmCourseResult result =
+        courseFacade.confirmCourse(authentication.getName(), request.toCommand(courseId));
+    ConfirmCourseResponse response = ConfirmCourseResponse.from(result);
+    LOG.info(
+        "코스 최종 확정 완료: courseId={}, status={}, visibility={}",
+        response.courseId(),
+        response.status(),
+        response.visibility());
     return ResponseEntity.ok(CommonResponse.success(response));
   }
 }

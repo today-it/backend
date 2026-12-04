@@ -630,4 +630,52 @@ class CourseCreationRepositoryTest {
     assertThat(reloaded.getTimeExpiresAt()).isEqualTo(expiresAt);
     assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
   }
+
+  @Test
+  @DisplayName("등록된 전체 콘셉트를 식별자 오름차순으로 조회한다")
+  void findsAllThemesOrderedByThemeIdAsc() {
+    // given
+    jdbc.update("insert into theme (theme_id, name) values (3, '감성적'), (1, '로맨틱'), (2, '아늑함')");
+
+    // when
+    List<Theme> themes = courses.findAllThemes();
+
+    // then
+    assertThat(themes).extracting(Theme::getName).containsExactly("로맨틱", "아늑함", "감성적");
+  }
+
+  @Test
+  @DisplayName("임시저장 코스를 confirmCourse로 확정하면 제목·소개글·유의사항·상태·공개범위가 영속화된다")
+  void confirmsCourseAndPersistsGeneratedFields() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course draft =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course saved = courses.saveAndFlush(draft);
+    int courseId = saved.getCourseId();
+    entities.clear();
+    LocalDateTime confirmedAt = LocalDateTime.of(2026, 12, 1, 11, 30);
+
+    // when
+    int updatedCount =
+        courses.confirmCourse(
+            courseId,
+            "성수 카페 외 1곳 코스",
+            "성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.",
+            List.of("주말 방문 전 예약을 확인하세요.", "편한 신발을 추천합니다."),
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            confirmedAt);
+    entities.clear();
+
+    // then
+    assertThat(updatedCount).isEqualTo(1);
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getTitle()).isEqualTo("성수 카페 외 1곳 코스");
+    assertThat(reloaded.getCourseSummary()).isEqualTo("성수 카페 -> 서울숲 순서로 둘러보는 데이트 코스입니다.");
+    assertThat(reloaded.getBeforeVisit()).containsExactly("주말 방문 전 예약을 확인하세요.", "편한 신발을 추천합니다.");
+    assertThat(reloaded.getStatus()).isEqualTo(CourseStatus.ACTIVE);
+    assertThat(reloaded.getVisibility()).isEqualTo(CourseVisibility.PUBLIC);
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(confirmedAt);
+  }
 }

@@ -79,7 +79,23 @@ public enum CourseErrorCode implements ErrorCode {
   ALREADY_LIKED("COURSE_ALREADY_LIKED", "이미 좋아요를 눌렀습니다.", ErrorStatus.CONFLICT),
 
   /** 이미 스크랩한 코스에 다시 스크랩을 요청한 경우입니다. */
-  ALREADY_SCRAPPED("COURSE_ALREADY_SCRAPPED", "이미 스크랩한 코스입니다.", ErrorStatus.CONFLICT);
+  ALREADY_SCRAPPED("COURSE_ALREADY_SCRAPPED", "이미 스크랩한 코스입니다.", ErrorStatus.CONFLICT),
+
+  /** 이미 확정된 코스를 다시 확정하려는 경우입니다. */
+  ALREADY_CONFIRMED("COURSE_ALREADY_CONFIRMED", "이미 확정된 코스입니다.", ErrorStatus.CONFLICT),
+
+  /** 확정 요청에서 공개 범위가 누락된 경우입니다. */
+  VISIBILITY_REQUIRED("COURSE_VISIBILITY_REQUIRED", "공개 범위는 필수입니다."),
+
+  /** 확정 요청의 방문 장소 목록이 최소 조건이나 저장된 DRAFT와 일치하지 않는 경우입니다. */
+  INVALID_CONFIRM_PLACES("INVALID_CONFIRM_PLACES", "확정할 방문 장소 목록이 저장된 임시저장 정보와 일치하지 않습니다."),
+
+  /** 확정 요청의 이동수단이 저장된 DRAFT와 일치하지 않는 경우입니다. */
+  INVALID_CONFIRM_TRANSPORT("INVALID_CONFIRM_TRANSPORT", "확정할 이동수단이 저장된 임시저장 정보와 일치하지 않습니다."),
+
+  /** 코스 확정 중 AI 소개 생성 또는 결과 검증에 실패한 경우입니다. */
+  AI_GENERATION_FAILED(
+      "COURSE_AI_GENERATION_FAILED", "코스 소개 생성에 실패했습니다.", ErrorStatus.INTERNAL_SERVER_ERROR);
 
   private final String code;
   private final String message;

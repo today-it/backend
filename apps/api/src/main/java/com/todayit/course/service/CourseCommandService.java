@@ -1,8 +1,10 @@
 package com.todayit.course.service;
 
+import com.todayit.course.ai.CourseSummaryGenerationResult;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
+import com.todayit.course.entity.CourseTheme;
 import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.entity.RegionCourse;
@@ -13,6 +15,7 @@ import com.todayit.course.repository.CourseMemberLikeRepository;
 import com.todayit.course.repository.CourseRepository;
 import com.todayit.course.repository.CourseScrapRepository;
 import com.todayit.course.service.command.AddCoursePlaceCommand;
+import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
 import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
@@ -21,6 +24,8 @@ import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
 import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceEntities;
+import com.todayit.course.service.model.ConfirmCourseResult;
+import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CourseScrapResult;
 import com.todayit.course.service.model.CreateCourseResult;
@@ -31,7 +36,9 @@ import com.todayit.course.service.model.UpdateCourseVisibilityResult;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.service.RegionQueryService;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +66,13 @@ public class CourseCommandService {
 
   /** 저장된 예상 이동시간의 기본 유효 기간(시간)입니다. */
   public static final long TIME_ESTIMATE_TTL_HOURS = 24L;
+
+  private static final int MIN_CONFIRM_PLACE_COUNT = 2;
+  private static final int MAX_CONFIRM_TITLE_LENGTH = 40;
+  private static final int MAX_CONFIRM_THEMES_COUNT = 2;
+  private static final int MAX_CONFIRM_SUMMARY_LENGTH = 350;
+  private static final int MAX_CONFIRM_BEFORE_VISIT_COUNT = 5;
+  private static final int MAX_CONFIRM_BEFORE_VISIT_ITEM_LENGTH = 100;
 
   private final CourseRepository courseRepository;
   private final CourseMemberLikeRepository courseMemberLikeRepository;
@@ -1082,6 +1096,202 @@ public class CourseCommandService {
 
     LOG.info("코스 이동수단 변경 저장: courseId={}, transport={}", courseId, transport);
     return new UpdateCourseTransportResult(course.getCourseId(), transport);
+  }
+
+  /**
+   * 코스 최종 확정 전에 작성자 소유 DRAFT 코스를 잠그고 저장된 방문 순서와 이동수단을 대조합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @return 검증 및 잠금이 완료된 확정 준비 정보
+   * @throws CourseException 코스가 없거나 작성자가 아닌 경우, 이미 확정된 경우, 또는 저장된 DRAFT 정보와 불일치하는 경우
+   */
+  @Transactional
+  public CourseConfirmPreparation prepareConfirmation(
+      String memberId, ConfirmCourseCommand command) {
+    Course course = loadDraftForConfirm(command.courseId(), memberId);
+
+    if (course.getTransport() == null || course.getTransport() != command.transport()) {
+      throw new CourseException(CourseErrorCode.INVALID_CONFIRM_TRANSPORT);
+    }
+
+    List<CoursePlace> sortedPlaces =
+        course.getCoursePlaces().stream()
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+            .toList();
+    if (sortedPlaces.size() < MIN_CONFIRM_PLACE_COUNT
+        || sortedPlaces.size() != command.coursePlaceIds().size()) {
+      throw new CourseException(CourseErrorCode.INVALID_CONFIRM_PLACES);
+    }
+
+    Map<Integer, Integer> placeCounts = new HashMap<>();
+    List<CourseConfirmPreparation.VisitSnapshot> visits = new ArrayList<>();
+    for (int index = 0; index < sortedPlaces.size(); index++) {
+      CoursePlace stored = sortedPlaces.get(index);
+      int requestedCoursePlaceId = command.coursePlaceIds().get(index);
+      if (stored.getCoursePlaceId() != requestedCoursePlaceId) {
+        throw new CourseException(CourseErrorCode.INVALID_CONFIRM_PLACES);
+      }
+      int nextCount = placeCounts.getOrDefault(stored.getPlaceId(), 0) + 1;
+      if (nextCount > MAX_PLACE_DUPLICATION_COUNT) {
+        throw new CourseException(CourseErrorCode.MAX_PLACE_DUPLICATION_EXCEEDED);
+      }
+      placeCounts.put(stored.getPlaceId(), nextCount);
+      visits.add(
+          new CourseConfirmPreparation.VisitSnapshot(
+              stored.getCoursePlaceId(),
+              stored.getPlaceId(),
+              stored.getOrder(),
+              stored.getStayMinute()));
+    }
+
+    List<String> allowedThemes =
+        courseRepository.findAllThemes().stream().map(Theme::getName).toList();
+
+    LOG.info(
+        "코스 최종 확정 사전 검증 완료: courseId={}, visitCount={}, transport={}",
+        course.getCourseId(),
+        visits.size(),
+        course.getTransport());
+    return new CourseConfirmPreparation(
+        course.getCourseId(), course.getTransport(), visits, allowedThemes);
+  }
+
+  /**
+   * 생성된 제목·콘셉트·소개글·방문 전 유의사항을 검증한 뒤 코스를 ACTIVE 상태로 확정 저장합니다.
+   *
+   * @param memberId 인증된 작성자 식별자
+   * @param command 코스 최종 확정 명령
+   * @param generated 생성된 코스 소개 결과
+   * @return 최종 확정 결과
+   * @throws CourseException 생성 결과가 정책 범위를 벗어나거나 대상 코스가 확정 불가능한 경우
+   */
+  @Transactional
+  public ConfirmCourseResult completeConfirmation(
+      String memberId, ConfirmCourseCommand command, CourseSummaryGenerationResult generated) {
+    if (generated == null) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    String normalizedTitle = normalizeGeneratedText(generated.title(), MAX_CONFIRM_TITLE_LENGTH);
+    String normalizedSummary =
+        normalizeGeneratedText(generated.courseSummary(), MAX_CONFIRM_SUMMARY_LENGTH);
+    List<String> normalizedThemeNames = normalizeGeneratedThemes(generated.themes());
+    List<String> normalizedBeforeVisit = normalizeGeneratedBeforeVisit(generated.beforeVisit());
+
+    Course course = loadDraftForConfirm(command.courseId(), memberId);
+    List<Theme> resolvedThemes = resolveGeneratedThemes(normalizedThemeNames);
+
+    course.getThemes().clear();
+    for (Theme theme : resolvedThemes) {
+      course.getThemes().add(CourseTheme.create(course, theme));
+    }
+    courseRepository.saveAndFlush(course);
+
+    LocalDateTime confirmedAt = LocalDateTime.now();
+    courseRepository.confirmCourse(
+        course.getCourseId(),
+        normalizedTitle,
+        normalizedSummary,
+        normalizedBeforeVisit,
+        CourseStatus.ACTIVE,
+        command.visibility(),
+        confirmedAt);
+
+    LOG.info(
+        "코스 최종 확정 저장 완료: courseId={}, visibility={}, themeCount={}, beforeVisitCount={}",
+        course.getCourseId(),
+        command.visibility(),
+        normalizedThemeNames.size(),
+        normalizedBeforeVisit.size());
+    return new ConfirmCourseResult(
+        course.getCourseId(),
+        normalizedTitle,
+        normalizedThemeNames,
+        normalizedSummary,
+        CourseStatus.ACTIVE,
+        command.visibility(),
+        confirmedAt,
+        normalizedBeforeVisit);
+  }
+
+  private Course loadDraftForConfirm(int courseId, String memberId) {
+    Course course =
+        courseRepository
+            .findByIdAndMemberIdForUpdate(courseId, memberId)
+            .filter(c -> c.getDeletedAt() == null && c.getStatus() != CourseStatus.DELETED)
+            .orElseThrow(() -> new CourseException(CourseErrorCode.NOT_FOUND));
+    if (course.getStatus() != CourseStatus.DRAFT) {
+      throw new CourseException(CourseErrorCode.ALREADY_CONFIRMED);
+    }
+    return course;
+  }
+
+  private String normalizeGeneratedText(String text, int maxLength) {
+    if (text == null) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    String stripped = text.strip();
+    if (stripped.isEmpty() || stripped.length() > maxLength) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    return stripped;
+  }
+
+  private List<String> normalizeGeneratedThemes(List<String> themes) {
+    if (themes == null || themes.isEmpty()) {
+      return List.of();
+    }
+    if (themes.size() > MAX_CONFIRM_THEMES_COUNT) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<String> normalized = new ArrayList<>();
+    Set<String> unique = new HashSet<>();
+    for (String theme : themes) {
+      if (theme == null || theme.isBlank()) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      String stripped = theme.strip();
+      if (!unique.add(stripped)) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      normalized.add(stripped);
+    }
+    return normalized;
+  }
+
+  private List<Theme> resolveGeneratedThemes(List<String> themeNames) {
+    if (themeNames.isEmpty()) {
+      return List.of();
+    }
+    List<Theme> foundThemes = courseRepository.findThemesByNames(themeNames);
+    Map<String, Theme> themeMap =
+        foundThemes.stream().collect(Collectors.toMap(Theme::getName, Function.identity()));
+    if (themeMap.size() != themeNames.size()) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<Theme> ordered = new ArrayList<>();
+    for (String themeName : themeNames) {
+      Theme theme = themeMap.get(themeName);
+      if (theme == null) {
+        throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+      }
+      ordered.add(theme);
+    }
+    return ordered;
+  }
+
+  private List<String> normalizeGeneratedBeforeVisit(List<String> beforeVisit) {
+    if (beforeVisit == null || beforeVisit.isEmpty()) {
+      return List.of();
+    }
+    if (beforeVisit.size() > MAX_CONFIRM_BEFORE_VISIT_COUNT) {
+      throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
+    }
+    List<String> normalized = new ArrayList<>();
+    for (String item : beforeVisit) {
+      normalized.add(normalizeGeneratedText(item, MAX_CONFIRM_BEFORE_VISIT_ITEM_LENGTH));
+    }
+    return normalized;
   }
 
   /**
