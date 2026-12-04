@@ -18,6 +18,7 @@ import com.todayit.course.dto.response.CancelCourseScrapResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
+import com.todayit.course.dto.response.CourseEstimatedTimeResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
@@ -66,7 +67,7 @@ public interface CourseApiDocs {
           - 끝자리가 `0`인 시군구 코드만 시도당 최대 3개로 제한하며, 나머지 코드는 개수 제한에서 제외합니다.
           - `themes`: 등록된 콘셉트 이름을 중복 없이 최대 2개까지 선택할 수 있습니다. 생략하면 전체 콘셉트를 조회합니다.
           - `duration`: 단일 선택 구간(`ALL`: 전체, `UNDER_2_HOURS`: 2시간 이하, `TWO_TO_FOUR_HOURS`: 2~4시간, `OVER_4_HOURS`: 4시간 초과)이며 생략 시 `ALL`을 조회합니다.
-          - 시간 구간은 `endAt - startAt` 기준이며, 시각이 없거나 종료 시각이 시작 시각 이후가 아니면 시간 필터에서 제외합니다.
+          - 시간 구간은 저장된 총 예상시간(`estimatedTotalMinutes`, 미만료) 기준이며, 미확인 또는 만료된 코스는 시간 필터에서 제외합니다.
           - `transport`: `CAR`(자동차), `WALKING`(도보), `PUBLIC_TRANSPORT`(대중교통) 중 선택하며 생략 시 전체 이동수단을 조회합니다.
           - `sort`: `LATEST`(최신순, 기본값) 또는 `POPULAR`(인기순) 중 선택합니다.
           - `page`: 페이지 번호 (0부터 시작, 기본값 0)
@@ -1575,7 +1576,7 @@ public interface CourseApiDocs {
 
           - `region`: 시·도 2자리(예: `11`) 또는 시·도+시·군·구 5자리(예: `11110`) 코드로 입력하며 생략 시 전체 지역을 대상으로 합니다.
           - `themes`: 등록된 콘셉트 이름을 같은 키로 반복하여 중복 없이 최대 2개까지 전달합니다.
-          - `durationMinutes`: 검증된 총 예상 소요 시간(분)의 상한이며, 입력 시 시간 미확인 코스는 제외됩니다.
+          - `durationMinutes`: 저장된 총 예상시간(분, 미만료)의 상한이며, 입력 시 미확인 또는 만료된 코스는 제외됩니다.
           - `transport`: `CAR`(자동차), `WALKING`(도보), `PUBLIC_TRANSPORT`(대중교통) 중 선택합니다.
           - 선호정보 이용 미동의 또는 개인화 신호가 없으면 최근 인기순으로 대체합니다.
           - 조회 중 외부 AI를 호출하거나 추천 이유를 생성하지 않습니다.
@@ -1952,4 +1953,96 @@ public interface CourseApiDocs {
   })
   ResponseEntity<CommonResponse<SaveCourseDraftResponse>> saveDraft(
       SaveCourseDraftRequest request, @Parameter(hidden = true) Authentication authentication);
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param authentication 선택 인증 정보
+   * @return 저장된 예상시간 스냅샷 응답
+   */
+  @Operation(
+      summary = "코스 예상시간 조회",
+      description =
+          """
+          코스에 저장된 체류시간 합계, 장소 간 이동시간 합계, 총 예상시간 스냅샷을 조회합니다.
+
+          - 인증은 선택이며, 공개·확정 코스는 비회원도 조회할 수 있습니다.
+          - 비공개(`PRIVATE`) 코스와 임시저장(`DRAFT`) 코스는 작성자 본인만 조회할 수 있으며, 권한이 없으면 `404 COURSE_NOT_FOUND`를 반환합니다.
+          - `estimatedTotalMinutes`는 `totalStayMinutes + totalTravelMinutes`이며, 체류시간 또는 이동시간이 미입력·미확인 상태이면 `null`입니다.
+          - 이동시간이 저장되지 않았으면 `totalTravelMinutes`는 `null`이며 `0`분으로 대체하지 않습니다.
+          - 유효기간(24시간)이 만료된 경우 기존 저장 값을 참고용으로 반환하며, 공개 시간 필터 대상에서는 제외됩니다.
+          """)
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "코스 예상시간 조회 성공",
+        useReturnTypeSchema = true,
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                examples = {
+                  @ExampleObject(
+                      name = "예상시간 저장 완료",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "totalStayMinutes": 120,
+                              "totalTravelMinutes": 25,
+                              "estimatedTotalMinutes": 145,
+                              "basedOnVersion": 2,
+                              "calculatedAt": "2026-11-15T10:05:00",
+                              "expiresAt": "2026-11-16T10:05:00"
+                            }
+                          }
+                          """),
+                  @ExampleObject(
+                      name = "이동시간 미저장",
+                      value =
+                          """
+                          {
+                            "success": true,
+                            "data": {
+                              "totalStayMinutes": 90,
+                              "totalTravelMinutes": null,
+                              "estimatedTotalMinutes": null,
+                              "basedOnVersion": 1,
+                              "calculatedAt": null,
+                              "expiresAt": null
+                            }
+                          }
+                          """)
+                })),
+    @ApiResponse(
+        responseCode = "404",
+        description = "코스가 존재하지 않거나 접근 권한이 없음",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"COURSE_NOT_FOUND","message":"코스를 찾을 수 없습니다."}
+                            """))),
+    @ApiResponse(
+        responseCode = "500",
+        description = "서버 내부 오류",
+        content =
+            @Content(
+                mediaType = MediaType.APPLICATION_JSON_VALUE,
+                schema = @Schema(implementation = ErrorResponse.class),
+                examples =
+                    @ExampleObject(
+                        value =
+                            """
+                            {"success":false,"code":"INTERNAL_SERVER_ERROR","message":"서버 내부 오류가 발생했습니다."}
+                            """)))
+  })
+  ResponseEntity<CommonResponse<CourseEstimatedTimeResponse>> getCourseEstimatedTime(
+      @Parameter(description = "코스 식별자입니다.", example = "1", required = true) int courseId,
+      @Parameter(hidden = true) Authentication authentication);
 }

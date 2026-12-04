@@ -19,6 +19,7 @@ import com.todayit.course.dto.response.CancelCourseScrapResponse;
 import com.todayit.course.dto.response.CopyCourseResponse;
 import com.todayit.course.dto.response.CourseCardResponse;
 import com.todayit.course.dto.response.CourseDetailResponse;
+import com.todayit.course.dto.response.CourseEstimatedTimeResponse;
 import com.todayit.course.dto.response.CourseLikeResponse;
 import com.todayit.course.dto.response.CourseScrapResponse;
 import com.todayit.course.dto.response.CreateCourseResponse;
@@ -425,5 +426,27 @@ public class CourseController implements CourseApiDocs {
         response.version(),
         response.places().size());
     return ResponseEntity.status(status).body(CommonResponse.success(response));
+  }
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param authentication 선택 인증 정보
+   * @return 저장된 예상시간 스냅샷 응답
+   */
+  @Override
+  @GetMapping("/{courseId}/estimated-time")
+  public ResponseEntity<CommonResponse<CourseEstimatedTimeResponse>> getCourseEstimatedTime(
+      @PathVariable int courseId, Authentication authentication) {
+    String memberId = authentication != null ? authentication.getName() : null;
+    CourseEstimatedTimeResponse response =
+        CourseEstimatedTimeResponse.from(courseFacade.getCourseEstimatedTime(courseId, memberId));
+    LOG.info(
+        "코스 예상시간 조회 완료: courseId={}, basedOnVersion={}, estimatedTotalMinutes={}",
+        courseId,
+        response.basedOnVersion(),
+        response.estimatedTotalMinutes());
+    return ResponseEntity.ok(CommonResponse.success(response));
   }
 }

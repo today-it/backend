@@ -421,47 +421,71 @@ class CourseCreationRepositoryTest {
   }
 
   @Test
-  @DisplayName("시간 구간 검색은 분 경계와 초 단위 차이, 미입력 일정을 구분한다")
-  void filtersByScheduledDurationBoundaries() {
+  @DisplayName("시간 구간 검색은 미만료 예상시간의 분 경계와 만료·미확인 코스를 구분한다")
+  void filtersByNonExpiredEstimatedTotalMinutesBoundaries() {
     // given
-    LocalDateTime start = LocalDateTime.of(2026, 12, 1, 23, 0);
-    for (Long seconds : List.of(0L, 7200L, 7201L, 14400L, 14401L, -60L)) {
+    LocalDateTime now = LocalDateTime.of(2026, 12, 1, 12, 0);
+    LocalDateTime futureExpiresAt = now.plusHours(12);
+    LocalDateTime expiredAt = now.minusMinutes(1);
+    for (Integer minutes : List.of(120, 121, 240, 241)) {
       Course course =
           Course.createDraft(
               "member-1",
-              seconds.toString(),
+              minutes.toString(),
               CourseTransport.CAR,
-              start,
-              start.plusSeconds(seconds),
+              now,
+              now.plusHours(1),
               List.of(),
-              start);
+              now);
       ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
       ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+      ReflectionTestUtils.setField(course, "estimatedTotalMinutes", minutes);
+      ReflectionTestUtils.setField(course, "timeExpiresAt", futureExpiresAt);
       courses.save(course);
     }
     Course missing =
-        Course.createDraft("member-1", "미입력", CourseTransport.CAR, start, null, List.of(), start);
+        Course.createDraft(
+            "member-1", "미입력", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
     ReflectionTestUtils.setField(missing, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(missing, "visibility", CourseVisibility.PUBLIC);
-    courses.saveAndFlush(missing);
+    courses.save(missing);
+
+    Course expired =
+        Course.createDraft(
+            "member-1", "만료", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
+    ReflectionTestUtils.setField(expired, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(expired, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(expired, "estimatedTotalMinutes", 90);
+    ReflectionTestUtils.setField(expired, "timeExpiresAt", expiredAt);
+    courses.save(expired);
+
+    Course missingExpiry =
+        Course.createDraft(
+            "member-1", "만료시각없음", CourseTransport.CAR, now, now.plusHours(1), List.of(), now);
+    ReflectionTestUtils.setField(missingExpiry, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(missingExpiry, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(missingExpiry, "estimatedTotalMinutes", 180);
+    courses.saveAndFlush(missingExpiry);
     PageRequest pageable = PageRequest.of(0, 1, Sort.by("courseId"));
+
     // when
     Page<Course> under =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, null, 120, pageable);
+            List.of(-1), false, List.of(""), false, null, null, 120, now, pageable);
     Page<Course> middle =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, 120, 240, pageable);
+            List.of(-1), false, List.of(""), false, null, 120, 240, now, pageable);
     Page<Course> over =
         courses.findPublicActiveCoursesInDuration(
-            List.of(-1), false, List.of(""), false, null, 240, null, pageable);
+            List.of(-1), false, List.of(""), false, null, 240, null, now, pageable);
+
     // then
     assertThat(under.getTotalElements()).isEqualTo(1);
-    assertThat(under.getContent()).extracting(Course::getTitle).containsExactly("7200");
+    assertThat(under.getContent()).extracting(Course::getTitle).containsExactly("120");
     assertThat(middle.getTotalElements()).isEqualTo(2);
-    assertThat(middle.getContent()).extracting(Course::getTitle).containsExactly("7201");
+    assertThat(middle.getContent()).extracting(Course::getTitle).containsExactly("121");
     assertThat(over.getTotalElements()).isEqualTo(1);
-    assertThat(over.getContent()).extracting(Course::getTitle).containsExactly("14401");
+    assertThat(over.getContent()).extracting(Course::getTitle).containsExactly("241");
   }
 
   @Test

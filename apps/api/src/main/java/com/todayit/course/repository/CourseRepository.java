@@ -99,7 +99,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       Pageable pageable);
 
   /**
-   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 필터 조건으로 페이지 단위 조회합니다.
+   * 공개·확정·미삭제 코스를 지역, 콘셉트, 이동수단 및 미만료 예상시간 구간 조건으로 페이지 단위 조회합니다.
    *
    * @param regionIds 지역 필터에 해당하는 지역 식별자 목록
    * @param regionFiltered 지역 필터 적용 여부
@@ -108,6 +108,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
    * @param transport 이동수단 필터, 생략 시 null
    * @param minMinutes 하한(분, 초과), 생략 시 null
    * @param maxMinutes 상한(분, 이하), 생략 시 null
+   * @param now 만료 여부 판단 기준 시각
    * @param pageable 페이징 및 정렬 조건
    * @return 조건에 맞는 공개 확정 코스 페이지
    */
@@ -117,9 +118,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
               + "where course.status = com.todayit.course.entity.CourseStatus.ACTIVE "
               + "and course.visibility = com.todayit.course.entity.CourseVisibility.PUBLIC "
               + "and course.deletedAt is null "
-              + "and course.startAt is not null and course.endAt > course.startAt "
-              + "and (:minMinutes is null or course.endAt > timestampadd(minute, :minMinutes, course.startAt)) "
-              + "and (:maxMinutes is null or course.endAt <= timestampadd(minute, :maxMinutes, course.startAt)) "
+              + "and course.estimatedTotalMinutes is not null "
+              + "and course.timeExpiresAt is not null "
+              + "and course.timeExpiresAt >= :now "
+              + "and (:minMinutes is null or course.estimatedTotalMinutes > :minMinutes) "
+              + "and (:maxMinutes is null or course.estimatedTotalMinutes <= :maxMinutes) "
               + "and (:transport is null or course.transport = :transport) "
               + "and (:regionFiltered = false or exists ("
               + "  select rc from RegionCourse rc "
@@ -132,9 +135,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
               + "where course.status = com.todayit.course.entity.CourseStatus.ACTIVE "
               + "and course.visibility = com.todayit.course.entity.CourseVisibility.PUBLIC "
               + "and course.deletedAt is null "
-              + "and course.startAt is not null and course.endAt > course.startAt "
-              + "and (:minMinutes is null or course.endAt > timestampadd(minute, :minMinutes, course.startAt)) "
-              + "and (:maxMinutes is null or course.endAt <= timestampadd(minute, :maxMinutes, course.startAt)) "
+              + "and course.estimatedTotalMinutes is not null "
+              + "and course.timeExpiresAt is not null "
+              + "and course.timeExpiresAt >= :now "
+              + "and (:minMinutes is null or course.estimatedTotalMinutes > :minMinutes) "
+              + "and (:maxMinutes is null or course.estimatedTotalMinutes <= :maxMinutes) "
               + "and (:transport is null or course.transport = :transport) "
               + "and (:regionFiltered = false or exists ("
               + "  select rc from RegionCourse rc "
@@ -150,6 +155,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("transport") CourseTransport transport,
       @Param("minMinutes") Integer minMinutes,
       @Param("maxMinutes") Integer maxMinutes,
+      @Param("now") LocalDateTime now,
       Pageable pageable);
 
   /**

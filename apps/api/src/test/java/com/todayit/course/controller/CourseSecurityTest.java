@@ -20,6 +20,8 @@ import com.todayit.common.auth.token.RefreshTokenService;
 import com.todayit.common.pagination.PageResult;
 import com.todayit.course.service.CourseFacade;
 import com.todayit.course.service.CourseRecommendationFacade;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -259,5 +261,30 @@ class CourseSecurityTest {
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     verifyNoInteractions(facade);
+  }
+
+  @Test
+  @DisplayName("코스 예상시간 조회는 비회원 요청도 허용한다")
+  void allowsAnonymousCourseEstimatedTimeLookup() throws Exception {
+    // given
+    CourseEstimatedTimeResult expected =
+        new CourseEstimatedTimeResult(
+            120,
+            25,
+            145,
+            2L,
+            LocalDateTime.of(2026, 11, 15, 10, 5),
+            LocalDateTime.of(2026, 11, 16, 10, 5));
+    when(facade.getCourseEstimatedTime(1, null)).thenReturn(expected);
+
+    // when
+    ResultActions result = mvc.perform(get("/api/v1/courses/1/estimated-time"));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.estimatedTotalMinutes").value(145));
+    verify(facade).getCourseEstimatedTime(1, null);
   }
 }

@@ -35,6 +35,7 @@ import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CoursePlaceDetailResult;
 import com.todayit.course.service.model.CourseScrapResult;
@@ -2550,5 +2551,75 @@ class CourseControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_DRAFT_TIME_ESTIMATE"));
     verifyNoInteractions(courseFacade);
+  }
+
+  @Test
+  @DisplayName("비회원이 공개 코스의 예상시간을 조회하면 200 OK와 예상시간 스냅샷을 반환한다")
+  void returnsCourseEstimatedTimeForAnonymousUser() throws Exception {
+    // given
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 15, 10, 5);
+    LocalDateTime expiresAt = LocalDateTime.of(2026, 11, 16, 10, 5);
+    CourseEstimatedTimeResult expected =
+        new CourseEstimatedTimeResult(120, 25, 145, 2L, calculatedAt, expiresAt);
+    when(courseFacade.getCourseEstimatedTime(1, null)).thenReturn(expected);
+
+    // when
+    ResultActions result = mvc.perform(get("/api/v1/courses/1/estimated-time"));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.totalStayMinutes").value(120))
+        .andExpect(jsonPath("$.data.totalTravelMinutes").value(25))
+        .andExpect(jsonPath("$.data.estimatedTotalMinutes").value(145))
+        .andExpect(jsonPath("$.data.basedOnVersion").value(2))
+        .andExpect(jsonPath("$.data.calculatedAt").value("2026-11-15T10:05:00"))
+        .andExpect(jsonPath("$.data.expiresAt").value("2026-11-16T10:05:00"));
+    verify(courseFacade).getCourseEstimatedTime(1, null);
+  }
+
+  @Test
+  @DisplayName("작성자가 이동시간 미저장 코스의 예상시간을 조회하면 null 필드를 포함해 200 OK를 반환한다")
+  void returnsCourseEstimatedTimeWithNullFieldsForAuthor() throws Exception {
+    // given
+    CourseEstimatedTimeResult expected =
+        new CourseEstimatedTimeResult(90, null, null, 1L, null, null);
+    when(courseFacade.getCourseEstimatedTime(10, "member-1")).thenReturn(expected);
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses/10/estimated-time")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.totalStayMinutes").value(90))
+        .andExpect(jsonPath("$.data.totalTravelMinutes").isEmpty())
+        .andExpect(jsonPath("$.data.estimatedTotalMinutes").isEmpty())
+        .andExpect(jsonPath("$.data.basedOnVersion").value(1))
+        .andExpect(jsonPath("$.data.calculatedAt").isEmpty())
+        .andExpect(jsonPath("$.data.expiresAt").isEmpty());
+    verify(courseFacade).getCourseEstimatedTime(10, "member-1");
+  }
+
+  @Test
+  @DisplayName("예상시간 조회 대상 코스가 없거나 권한이 없으면 404와 COURSE_NOT_FOUND를 반환한다")
+  void returnsNotFoundWhenCourseEstimatedTimeIsNotAccessible() throws Exception {
+    // given
+    when(courseFacade.getCourseEstimatedTime(999, null))
+        .thenThrow(new CourseException(CourseErrorCode.NOT_FOUND));
+
+    // when
+    ResultActions result = mvc.perform(get("/api/v1/courses/999/estimated-time"));
+
+    // then
+    result
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("COURSE_NOT_FOUND"));
   }
 }

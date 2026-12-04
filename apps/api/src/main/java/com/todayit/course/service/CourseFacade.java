@@ -24,6 +24,7 @@ import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CoursePlaceDetailResult;
 import com.todayit.course.service.model.CoursePlaceItem;
@@ -44,6 +45,7 @@ import com.todayit.region.service.RegionQueryService;
 import com.todayit.region.service.model.RegionSummaryResult;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -98,7 +100,7 @@ public class CourseFacade implements MemberCourseQueryService {
   /**
    * 공개·확정·미삭제 코스를 필터와 정렬 및 페이징 조건에 맞게 조회합니다.
    *
-   * <p>검증된 시간 저장 기능이 연결되기 전에는 시간 구간(ALL 제외) 요청의 모든 코스를 미확인으로 제외합니다.
+   * <p>시간 구간(ALL 제외) 필터와 카드 소요 시간은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만 사용합니다.
    *
    * @param command 검증된 코스 목록·필터 조회 조건
    * @return 공개 코스 카드 페이지
@@ -161,58 +163,7 @@ public class CourseFacade implements MemberCourseQueryService {
     }
 
     List<CourseCardResult> cardList =
-        courses.stream()
-            .map(
-                course -> {
-                  List<String> themes =
-                      course.getThemes().stream()
-                          .map(ct -> ct.getTheme().getName())
-                          .sorted()
-                          .toList();
-
-                  List<Integer> courseRegionIds =
-                      course.getRegions().stream().map(RegionCourse::getRegionId).toList();
-                  RegionSummaryResult regionSummary =
-                      regionQueryService.getRegionSummary(courseRegionIds);
-
-                  Integer firstPlaceId =
-                      course.getCoursePlaces().stream()
-                          .min(Comparator.comparingInt(CoursePlace::getOrder))
-                          .map(CoursePlace::getPlaceId)
-                          .orElse(null);
-
-                  String thumbnailUrl = null;
-                  if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
-                    thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
-                  }
-
-                  long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
-
-                  Integer durationMinutes = null;
-                  if (course.getStartAt() != null
-                      && course.getEndAt() != null
-                      && course.getEndAt().isAfter(course.getStartAt())) {
-                    durationMinutes =
-                        (int) Duration.between(course.getStartAt(), course.getEndAt()).toMinutes();
-                  }
-
-                  return new CourseCardResult(
-                      course.getCourseId(),
-                      course.getTitle(),
-                      course.getCourseSummary(),
-                      thumbnailUrl,
-                      regionSummary,
-                      themes,
-                      durationMinutes,
-                      course.getTransport(),
-                      course.getStatus(),
-                      course.getVisibility(),
-                      course.getCoursePlaces().size(),
-                      likeCount,
-                      course.getCreatedAt(),
-                      course.getUpdatedAt());
-                })
-            .toList();
+        toCourseCardResults(courses, placeMap, likeCountMap, LocalDateTime.now());
 
     LOG.info(
         "코스 목록 조회 완료: regionFiltered={}, themes={}, transport={}, sort={}, page={}, size={}, resultCount={}",
@@ -225,6 +176,61 @@ public class CourseFacade implements MemberCourseQueryService {
         cardList.size());
     return new PageResult<>(
         cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
+  }
+
+  private List<CourseCardResult> toCourseCardResults(
+      List<Course> courses,
+      Map<Integer, CoursePlaceItem> placeMap,
+      Map<Integer, Long> likeCountMap,
+      LocalDateTime now) {
+    return courses.stream()
+        .map(
+            course -> {
+              List<String> themes =
+                  course.getThemes().stream().map(ct -> ct.getTheme().getName()).sorted().toList();
+
+              List<Integer> courseRegionIds =
+                  course.getRegions().stream().map(RegionCourse::getRegionId).toList();
+              RegionSummaryResult regionSummary =
+                  regionQueryService.getRegionSummary(courseRegionIds);
+
+              Integer firstPlaceId =
+                  course.getCoursePlaces().stream()
+                      .min(Comparator.comparingInt(CoursePlace::getOrder))
+                      .map(CoursePlace::getPlaceId)
+                      .orElse(null);
+
+              String thumbnailUrl = null;
+              if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
+                thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
+              }
+
+              long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
+
+              Integer durationMinutes =
+                  course.getEstimatedTotalMinutes() != null
+                          && course.getTimeExpiresAt() != null
+                          && !now.isAfter(course.getTimeExpiresAt())
+                      ? course.getEstimatedTotalMinutes()
+                      : null;
+
+              return new CourseCardResult(
+                  course.getCourseId(),
+                  course.getTitle(),
+                  course.getCourseSummary(),
+                  thumbnailUrl,
+                  regionSummary,
+                  themes,
+                  durationMinutes,
+                  course.getTransport(),
+                  course.getStatus(),
+                  course.getVisibility(),
+                  course.getCoursePlaces().size(),
+                  likeCount,
+                  course.getCreatedAt(),
+                  course.getUpdatedAt());
+            })
+        .toList();
   }
 
   /**
@@ -460,6 +466,69 @@ public class CourseFacade implements MemberCourseQueryService {
     }
     return course.getStatus() == CourseStatus.ACTIVE
         && course.getVisibility() == CourseVisibility.PUBLIC;
+  }
+
+  /**
+   * 코스 식별자로 저장된 예상시간 스냅샷을 조회합니다.
+   *
+   * <p>비공개(PRIVATE) 코스와 임시저장(DRAFT) 코스는 작성자 본인만 조회할 수 있습니다. 권한이 없는 코스는 존재 여부를 노출하지 않도록 404
+   * NOT_FOUND로 응답합니다.
+   *
+   * @param courseId 코스 식별자
+   * @param memberId 요청 회원 식별자, 비회원이면 null
+   * @return 저장된 예상시간 스냅샷 결과
+   * @throws CourseException 코스가 없거나 접근 권한이 없는 경우
+   */
+  @Transactional(readOnly = true)
+  public CourseEstimatedTimeResult getCourseEstimatedTime(int courseId, String memberId) {
+    Course course = courseQueryService.getCourse(courseId);
+    boolean isWriter = memberId != null && memberId.equals(course.getMemberId());
+    if (!canAccessCourse(course, isWriter)) {
+      LOG.warn("코스 예상시간 조회 권한 없음: courseId={}, isWriter={}", courseId, isWriter);
+      throw new CourseException(CourseErrorCode.NOT_FOUND);
+    }
+
+    Integer totalStayMinutes = calculateTotalStayMinutes(course.getCoursePlaces());
+    Integer totalTravelMinutes = course.getTotalTravelMinutes();
+    Integer estimatedTotalMinutes =
+        totalStayMinutes != null && totalTravelMinutes != null
+            ? (course.getEstimatedTotalMinutes() != null
+                ? course.getEstimatedTotalMinutes()
+                : totalStayMinutes + totalTravelMinutes)
+            : null;
+    long basedOnVersion =
+        course.getTimeEstimateVersion() != null
+            ? course.getTimeEstimateVersion()
+            : course.getVersion();
+    LocalDateTime calculatedAt = course.getTimeCalculatedAt();
+    LocalDateTime expiresAt = course.getTimeExpiresAt();
+
+    LOG.info(
+        "코스 예상시간 조회 조정 완료: courseId={}, basedOnVersion={}, estimatedTotalMinutes={}",
+        courseId,
+        basedOnVersion,
+        estimatedTotalMinutes);
+    return new CourseEstimatedTimeResult(
+        totalStayMinutes,
+        totalTravelMinutes,
+        estimatedTotalMinutes,
+        basedOnVersion,
+        calculatedAt,
+        expiresAt);
+  }
+
+  private Integer calculateTotalStayMinutes(List<CoursePlace> coursePlaces) {
+    if (coursePlaces.isEmpty()) {
+      return null;
+    }
+    int totalStayMinutes = 0;
+    for (CoursePlace coursePlace : coursePlaces) {
+      if (coursePlace.getStayMinute() == null) {
+        return null;
+      }
+      totalStayMinutes += coursePlace.getStayMinute();
+    }
+    return totalStayMinutes;
   }
 
   /**

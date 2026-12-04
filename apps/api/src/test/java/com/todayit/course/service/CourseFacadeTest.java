@@ -34,6 +34,7 @@ import com.todayit.course.service.model.CourseAuthorProfile;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseDetailResult;
 import com.todayit.course.service.model.CourseDurationFilter;
+import com.todayit.course.service.model.CourseEstimatedTimeResult;
 import com.todayit.course.service.model.CourseLikeResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CourseScrapResult;
@@ -99,6 +100,8 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseSummary", "행궁동 감성 산책 코스");
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(course, "estimatedTotalMinutes", 180);
+    ReflectionTestUtils.setField(course, "timeExpiresAt", LocalDateTime.now().plusHours(12));
     course.getRegions().add(RegionCourse.create(course, 7));
     addPlace(course, 10, 1, 60);
 
@@ -152,7 +155,7 @@ class CourseFacadeTest {
     assertThat(card.region().sidoName()).isEqualTo("경기도");
     assertThat(card.region().sigunguName()).isEqualTo("수원시 장안구");
     assertThat(card.themes()).containsExactly("로맨틱");
-    assertThat(card.durationMinutes()).isEqualTo(480);
+    assertThat(card.durationMinutes()).isEqualTo(180);
     assertThat(card.transport()).isEqualTo(CourseTransport.WALKING);
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
     assertThat(card.visibility()).isEqualTo(CourseVisibility.PUBLIC);
@@ -184,6 +187,34 @@ class CourseFacadeTest {
     assertThat(result.content()).isEmpty();
     assertThat(result.totalElements()).isZero();
     verifyNoInteractions(placeCourseQueryService);
+  }
+
+  @Test
+  @DisplayName("예상시간이 만료된 코스는 목록 카드의 durationMinutes를 null로 반환한다")
+  void returnsNullDurationMinutesOnCourseCardWhenTimeEstimateExpired() {
+    // given
+    LocalDateTime start = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraft(
+            "author-1", "만료 코스", CourseTransport.CAR, start, start.plusHours(3), List.of(), start);
+    ReflectionTestUtils.setField(course, "courseId", 2);
+    ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    ReflectionTestUtils.setField(course, "estimatedTotalMinutes", 150);
+    ReflectionTestUtils.setField(course, "timeExpiresAt", LocalDateTime.now().minusMinutes(5));
+    CourseSearchCommand command =
+        new CourseSearchCommand(List.of(), List.of(), null, null, CourseSort.LATEST, 0, 20);
+    when(courseQueryService.findPublicCourses(eq(List.of()), eq(List.of()), eq(null), any()))
+        .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
+    when(courseReactionQueryService.countLikes(List.of(2))).thenReturn(List.of());
+    when(regions.getRegionSummary(List.of())).thenReturn(null);
+
+    // when
+    PageResult<CourseCardResult> result = facade.findCourses(command);
+
+    // then
+    assertThat(result.content()).hasSize(1);
+    assertThat(result.content().getFirst().durationMinutes()).isNull();
   }
 
   @Test
@@ -885,5 +916,152 @@ class CourseFacadeTest {
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
     verifyNoInteractions(courses);
+  }
+
+  @Test
+  @DisplayName("공개 확정 코스에 예상시간이 저장되어 있으면 비회원도 저장된 예상시간을 조회할 수 있다")
+  void returnsStoredEstimatedTimeForPublicActiveCourse() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusHours(1);
+    LocalDateTime expiresAt = LocalDateTime.now().plusHours(23);
+
+    when(course.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(course.getVisibility()).thenReturn(CourseVisibility.PUBLIC);
+    when(place1.getStayMinute()).thenReturn(60);
+    when(place2.getStayMinute()).thenReturn(45);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(25);
+    when(course.getEstimatedTotalMinutes()).thenReturn(130);
+    when(course.getTimeEstimateVersion()).thenReturn(3L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(1)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(1, null);
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(105);
+    assertThat(result.totalTravelMinutes()).isEqualTo(25);
+    assertThat(result.estimatedTotalMinutes()).isEqualTo(130);
+    assertThat(result.basedOnVersion()).isEqualTo(3L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("예상시간 유효기간이 만료되어도 기존 저장 값과 만료 시각을 참고용으로 반환한다")
+  void returnsStoredEstimatedTimeWithExpiresAtWhenExpired() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusHours(30);
+    LocalDateTime expiresAt = LocalDateTime.now().minusHours(6);
+
+    when(course.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(course.getVisibility()).thenReturn(CourseVisibility.PUBLIC);
+    when(place.getStayMinute()).thenReturn(60);
+    when(course.getCoursePlaces()).thenReturn(List.of(place));
+    when(course.getTotalTravelMinutes()).thenReturn(20);
+    when(course.getEstimatedTotalMinutes()).thenReturn(80);
+    when(course.getTimeEstimateVersion()).thenReturn(2L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(2)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(2, null);
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(60);
+    assertThat(result.totalTravelMinutes()).isEqualTo(20);
+    assertThat(result.estimatedTotalMinutes()).isEqualTo(80);
+    assertThat(result.basedOnVersion()).isEqualTo(2L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("이동시간이 저장되지 않았으면 totalTravelMinutes와 estimatedTotalMinutes는 null을 반환한다")
+  void returnsNullTravelAndTotalWhenTravelMinutesMissing() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+
+    when(course.getMemberId()).thenReturn("author-1");
+    when(place1.getStayMinute()).thenReturn(30);
+    when(place2.getStayMinute()).thenReturn(60);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(null);
+    when(course.getTimeEstimateVersion()).thenReturn(null);
+    when(course.getVersion()).thenReturn(4L);
+    when(course.getTimeCalculatedAt()).thenReturn(null);
+    when(course.getTimeExpiresAt()).thenReturn(null);
+    when(courseQueryService.getCourse(3)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(3, "author-1");
+
+    // then
+    assertThat(result.totalStayMinutes()).isEqualTo(90);
+    assertThat(result.totalTravelMinutes()).isNull();
+    assertThat(result.estimatedTotalMinutes()).isNull();
+    assertThat(result.basedOnVersion()).isEqualTo(4L);
+    assertThat(result.calculatedAt()).isNull();
+    assertThat(result.expiresAt()).isNull();
+  }
+
+  @Test
+  @DisplayName("방문 장소 중 체류시간이 미입력된 항목이 있으면 totalStayMinutes와 총시간은 null을 반환한다")
+  void returnsNullStayAndTotalWhenAnyPlaceStayMinuteIsNull() {
+    // given
+    Course course = mock(Course.class);
+    CoursePlace place1 = mock(CoursePlace.class);
+    CoursePlace place2 = mock(CoursePlace.class);
+    LocalDateTime calculatedAt = LocalDateTime.now().minusMinutes(10);
+    LocalDateTime expiresAt = LocalDateTime.now().plusHours(23);
+
+    when(course.getMemberId()).thenReturn("author-1");
+    when(place1.getStayMinute()).thenReturn(30);
+    when(place2.getStayMinute()).thenReturn(null);
+    when(course.getCoursePlaces()).thenReturn(List.of(place1, place2));
+    when(course.getTotalTravelMinutes()).thenReturn(15);
+    when(course.getTimeEstimateVersion()).thenReturn(1L);
+    when(course.getTimeCalculatedAt()).thenReturn(calculatedAt);
+    when(course.getTimeExpiresAt()).thenReturn(expiresAt);
+    when(courseQueryService.getCourse(4)).thenReturn(course);
+
+    // when
+    CourseEstimatedTimeResult result = facade.getCourseEstimatedTime(4, "author-1");
+
+    // then
+    assertThat(result.totalStayMinutes()).isNull();
+    assertThat(result.totalTravelMinutes()).isEqualTo(15);
+    assertThat(result.estimatedTotalMinutes()).isNull();
+    assertThat(result.basedOnVersion()).isEqualTo(1L);
+    assertThat(result.calculatedAt()).isEqualTo(calculatedAt);
+    assertThat(result.expiresAt()).isEqualTo(expiresAt);
+  }
+
+  @Test
+  @DisplayName("비공개 또는 임시저장 코스의 예상시간은 작성자가 아니면 COURSE_NOT_FOUND 예외를 던진다")
+  void rejectsNonWriterAccessToPrivateOrDraftCourseEstimatedTime() {
+    // given
+    Course privateCourse = mock(Course.class);
+    when(privateCourse.getStatus()).thenReturn(CourseStatus.ACTIVE);
+    when(privateCourse.getVisibility()).thenReturn(CourseVisibility.PRIVATE);
+    when(privateCourse.getMemberId()).thenReturn("author-1");
+    when(courseQueryService.getCourse(5)).thenReturn(privateCourse);
+
+    // when
+    CourseException exception =
+        assertThrows(CourseException.class, () -> facade.getCourseEstimatedTime(5, "other-member"));
+
+    // then
+    assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.NOT_FOUND);
   }
 }
