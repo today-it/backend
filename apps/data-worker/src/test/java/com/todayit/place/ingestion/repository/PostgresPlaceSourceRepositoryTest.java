@@ -870,7 +870,7 @@ class PostgresPlaceSourceRepositoryTest {
   }
 
   @Test
-  @DisplayName("증분 적재는 이전 성공 원본과 새 원본을 처리하고 완료·보류 건을 다시 읽지 않는다")
+  @DisplayName("증분 적재는 이전 성공 원본과 새 원본을 처리하고 완료·검수 건을 다시 읽지 않는다")
   void incrementallyIngestsOnlyPendingRaw() {
     // given
     successfulRaw("001", "VE030100", "110");
@@ -889,6 +889,28 @@ class PostgresPlaceSourceRepositoryTest {
             jdbc.queryForList(
                 "SELECT ingestion_status FROM external_place_raw ORDER BY source_id", String.class))
         .containsExactly("APPLIED", "APPLIED", "REVIEW_REQUIRED");
+  }
+
+  @Test
+  @DisplayName("지역을 등록하면 원본 변경 없이 다음 증분 적재에서 반영한다")
+  void incrementalIngestionRetriesPreviouslyMissingRegion() {
+    // given
+    successfulRaw("001", "VE030100", "110");
+    when(regions.findRegionId("11", "110")).thenReturn(Optional.empty(), Optional.of(regionId));
+
+    // when
+    PlaceIngestionResult deferred = ingestionService.ingestChangedTourApi(1);
+    String deferredStatus =
+        jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class);
+    PlaceIngestionResult resumed = ingestionService.ingestChangedTourApi(1);
+
+    // then
+    assertThat(deferred).isEqualTo(new PlaceIngestionResult(1, 0, 0, 0, 1, 0));
+    assertThat(deferredStatus).isEqualTo("REGION_NOT_FOUND");
+    assertThat(resumed).isEqualTo(new PlaceIngestionResult(1, 1, 0, 0, 0, 0));
+    assertThat(jdbc.queryForObject("SELECT ingestion_status FROM external_place_raw", String.class))
+        .isEqualTo("APPLIED");
+    assertThat(count("place")).isEqualTo(1);
   }
 
   private List<String> collectionMetadata() {

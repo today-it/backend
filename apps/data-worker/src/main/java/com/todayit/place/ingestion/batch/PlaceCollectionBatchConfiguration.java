@@ -59,6 +59,7 @@ class PlaceCollectionBatchConfiguration {
       PlatformTransactionManager transactions,
       TourApiRawCollectionService collection,
       ExternalPlaceRawCommandService rawCommand,
+      ExternalPlaceRawQueryService rawQuery,
       ObjectProvider<PlaceIngestionService> ingestion,
       JsonMapper json) {
     Step list =
@@ -109,8 +110,8 @@ class PlaceCollectionBatchConfiguration {
               if (result.stoppedEarly()) {
                 execution.setTerminateOnly();
               } else if (incremental) {
-                if (collection.summarizeTargets(instanceId).failed() > 0) {
-                  throw new IllegalStateException("증분 상세 수집에 실패한 대상이 남아 있습니다.");
+                if (rawQuery.hasRetryableFailures(instanceId, TOUR_API)) {
+                  throw new IllegalStateException("증분 상세 수집에 다시 시도할 대상이 남아 있습니다.");
                 }
                 advanceCheckpoints(rawCommand, parameters);
               }

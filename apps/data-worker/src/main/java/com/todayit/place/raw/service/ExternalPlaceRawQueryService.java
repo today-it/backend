@@ -6,11 +6,13 @@ import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
 import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import com.todayit.place.raw.service.model.CollectionListPage;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import com.todayit.place.raw.service.model.RawRetryTarget;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -73,6 +75,43 @@ public class ExternalPlaceRawQueryService {
   @Transactional(readOnly = true)
   public RawCollectionResult summarizeTargets(long jobInstanceId, String provider) {
     return collectionTargets.summarize(jobInstanceId, provider);
+  }
+
+  /**
+   * 재시도해야 할 상세 수집 실패가 남아 있는지 확인한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @return 재개 대상인 실패가 있으면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean hasRetryableFailures(long jobInstanceId, String provider) {
+    return collectionTargets.hasRetryableFailures(jobInstanceId, provider);
+  }
+
+  /**
+   * 기존 목록이 재개 가능한 형태로 저장됐는지 확인한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @return 커밋된 페이지가 있으면 true
+   */
+  @Transactional(readOnly = true)
+  public boolean hasListPages(long jobInstanceId) {
+    return collectionTargets.hasListPages(jobInstanceId);
+  }
+
+  /**
+   * 커밋된 페이지와 다음 조회 위치를 복원한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param scopeIndex 배치 수집 범위 순번, 0부터 시작
+   * @param requested 공급원에 전달한 수정일
+   * @return 요청 커서별 목록 페이지
+   */
+  @Transactional(readOnly = true)
+  public Map<String, CollectionListPage> findListPages(
+      long jobInstanceId, int scopeIndex, LocalDate requested) {
+    return collectionTargets.findListPages(jobInstanceId, scopeIndex, requested);
   }
 
   /**
@@ -148,13 +187,13 @@ public class ExternalPlaceRawQueryService {
   }
 
   /**
-   * 고정한 상한까지 순회하며 저장 실패 재처리 목록에 없는 반영 대기 원본을 조회한다.
+   * 고정한 상한 이내에서 반영 대기 및 지역 미등록 원본을 조회한다. 저장 실패가 기록된 원본은 재처리 작업에 맡긴다.
    *
    * @param provider 공급원 코드
    * @param afterId 직전 묶음의 마지막 ID
    * @param upperBound 이번 실행의 ID 상한
    * @param limit 최대 조회 건수
-   * @return 반영 대기 원본의 불변 스냅샷
+   * @return 반영 대기 및 지역 미등록 원본의 불변 스냅샷
    */
   @Transactional(readOnly = true)
   public List<RawPlaceSnapshot> findIngestionPendingAfter(

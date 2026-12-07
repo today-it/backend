@@ -81,7 +81,7 @@ public class PlaceIngestionService {
   }
 
   /**
-   * 성공 원본 중 새로 반영할 원본만 같은 정제·저장 로직으로 처리한다.
+   * 새로 반영할 원본과 지역 미등록으로 보류한 원본을 같은 정제·저장 로직으로 처리한다.
    *
    * @param batchSize 원본 조회 묶음 크기, 1~10
    * @return 커밋 성공·보류·실패 집계
@@ -95,7 +95,7 @@ public class PlaceIngestionService {
    * 실행 시작 시 원본 ID 상한을 고정하고 그 범위의 성공 원본을 PK 순서로 처리한다.
    *
    * @param batchSize 한 번에 조회할 원본 건수, 1~10
-   * @param pendingOnly 서비스 반영 대기 원본만 처리하면 true
+   * @param pendingOnly 반영 대기 및 지역 미등록 원본만 처리하면 true
    * @return 전체 묶음의 처리 결과 집계
    * @throws IllegalArgumentException 묶음 크기가 1~10 범위를 벗어났을 때
    * @throws IllegalStateException 다음 묶음의 마지막 ID가 진행 범위를 벗어났을 때

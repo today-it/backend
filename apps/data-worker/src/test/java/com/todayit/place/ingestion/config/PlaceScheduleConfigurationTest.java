@@ -12,6 +12,7 @@ import com.todayit.place.ingestion.service.PlaceScheduledJobService;
 import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
+import java.time.DateTimeException;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,8 +133,10 @@ class PlaceScheduleConfigurationTest {
             .toList();
 
     // then
-    assertThat(failures)
-        .allSatisfy(failure -> assertThat(failure).isInstanceOf(RuntimeException.class));
+    assertThat(failures.get(0)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(failures.get(1)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(failures.get(2)).isInstanceOf(DateTimeException.class);
+    assertThat(failures.get(3)).isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(history, jobs);
   }
 

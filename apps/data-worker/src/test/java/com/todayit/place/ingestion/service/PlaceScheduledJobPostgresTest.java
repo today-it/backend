@@ -25,6 +25,7 @@ import com.todayit.place.client.external.PlaceDataSource.SourceComponentRequest;
 import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.client.external.PlaceDataSource.SourceKey;
 import com.todayit.place.client.external.PlaceDataSource.SourcePage;
+import com.todayit.place.client.external.PlaceDataSource.SourcePageRequest;
 import com.todayit.place.client.external.PlaceDataSourceRegistry;
 import com.todayit.place.client.external.PlaceSourceException;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
@@ -183,14 +184,6 @@ class PlaceScheduledJobPostgresTest {
     failing.set(false);
     Result resumed = batch.runIncremental(List.of(scope), 10, 10, date, date.plusDays(1), 1);
     List<LocalDate> afterResume = checkpointDates();
-    when(source.fetchPage(any()))
-        .thenAnswer(
-            call -> {
-              PlaceDataSource.SourcePageRequest request = call.getArgument(0);
-              return request.filters().get("modifiedtime").equals("20261201")
-                  ? new SourcePage(List.of(), "", 0, time)
-                  : new SourcePage(items, "", items.size(), time);
-            });
     Result nextRun = batch.runIncremental(List.of(scope), 10, 10, date, date.plusDays(1), 1);
 
     // then
@@ -204,7 +197,8 @@ class PlaceScheduledJobPostgresTest {
             jdbc.queryForList(
                 "SELECT status FROM batch_job_execution ORDER BY job_execution_id", String.class))
         .containsExactly(initialStatus, "COMPLETED", "COMPLETED");
-    verify(source, times(5)).fetchPage(any());
+    verify(source, times(2))
+        .fetchPage(argThat(request -> request.filters().get("modifiedtime").equals("20261129")));
     verify(source, times(Component.values().length))
         .fetchComponent(argThat(request -> request.sourceId().equals("001")));
     verify(ingestion, times(2)).ingestChangedTourApi(10);
@@ -214,6 +208,108 @@ class PlaceScheduledJobPostgresTest {
     return jdbc.query(
         "SELECT collected_through FROM place_collection_checkpoint",
         (row, index) -> row.getObject("collected_through", LocalDate.class));
+  }
+
+  @Test
+  @DisplayName("영구 상세 실패를 기록하고 수집 기준점과 성공 원본 적재를 진행한다")
+  void terminalDetailFailureDoesNotBlockCheckpointOrIngestion() {
+    // given
+    LocalDate date = LocalDate.of(2026, 11, 30);
+    Instant time = Instant.parse("2026-11-30T00:00:00Z");
+    TourApiCollectionScope scope = new TourApiCollectionScope("11", "110", "12");
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(source.fetchPage(any()))
+        .thenReturn(
+            new SourcePage(List.of(incrementalItem("001"), incrementalItem("002")), "", 2, time));
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            call -> {
+              SourceComponentRequest request = call.getArgument(0);
+              if (request.sourceId().equals("002")) {
+                throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+              }
+              return detail(request, time);
+            });
+    PlaceIngestionResult ingested = new PlaceIngestionResult(1, 1, 0, 0, 0, 0);
+    when(ingestion.ingestChangedTourApi(10)).thenReturn(ingested);
+
+    // when
+    Result result = batch.runIncremental(List.of(scope), 10, 10, date, date, 1);
+    Long instanceId =
+        jdbc.queryForObject("SELECT job_instance_id FROM batch_job_instance", Long.class);
+    collection.restoreIncrementalTargets(instanceId);
+
+    // then
+    assertThat(result.collection()).isEqualTo(new RawCollectionResult(2, 1, 1));
+    assertThat(result.ingestion()).isEqualTo(ingested);
+    assertThat(result.errorCode()).isEqualTo("PARTIAL_FAILURE");
+    assertThat(checkpointDates()).containsExactly(date);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM place_collection_target WHERE source_id = '002'", String.class))
+        .isEqualTo("TERMINAL_FAILED");
+    assertThat(jdbc.queryForObject("SELECT status FROM batch_job_execution", String.class))
+        .isEqualTo("COMPLETED");
+  }
+
+  @Test
+  @DisplayName("날짜별 목록 응답에서 예산이 소진되면 다음 날 마지막 커밋 페이지 뒤에서 재개한다")
+  void resumesIncrementalListingAtUncommittedPageOnNextBudgetDay() {
+    // given
+    LocalDate date = LocalDate.of(2026, 11, 30);
+    Instant time = Instant.parse("2026-11-30T00:00:00Z");
+    TourApiCollectionScope scope = new TourApiCollectionScope("11", "110", "12");
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(budgetClock.instant()).thenReturn(Instant.parse("2026-12-01T09:59:59Z"));
+    when(source.fetchPage(any()))
+        .thenAnswer(
+            call -> {
+              SourcePageRequest request = call.getArgument(0);
+              budget.reserve();
+              if (request.filters().get("modifiedtime").equals("20261129")) {
+                return new SourcePage(List.of(), "", 0, time);
+              }
+              return request.cursor().isEmpty()
+                  ? new SourcePage(List.of(incrementalItem("001")), "2", 2, time)
+                  : new SourcePage(List.of(incrementalItem("002")), "", 2, time);
+            });
+    when(source.fetchComponent(any())).thenAnswer(call -> detail(call.getArgument(0), time));
+    when(ingestion.ingestChangedTourApi(10)).thenReturn(new PlaceIngestionResult(2, 2, 0, 0, 0, 0));
+
+    // when
+    Result stopped = batch.runIncremental(List.of(scope), 1, 10, date, date, 1);
+    Long committedPages =
+        jdbc.queryForObject("SELECT count(*) FROM place_collection_list_page", Long.class);
+    when(budgetClock.instant()).thenReturn(Instant.parse("2026-12-01T10:00:00Z"));
+    Result resumed = batch.runIncremental(List.of(scope), 1, 10, date, date, 1);
+
+    // then
+    assertThat(stopped.errorCode()).isEqualTo("COLLECTION_STOPPED");
+    assertThat(stopped.ingestion()).isNull();
+    assertThat(committedPages).isEqualTo(2L);
+    assertThat(resumed.errorCode()).isNull();
+    assertThat(resumed.collection()).isEqualTo(new RawCollectionResult(2, 2, 0));
+    assertThat(checkpointDates()).containsExactly(date);
+    verify(source, times(2)).fetchPage(argThat(request -> request.cursor().isEmpty()));
+    verify(source, times(2)).fetchPage(argThat(request -> request.cursor().equals("2")));
+    verify(ingestion).ingestChangedTourApi(10);
+  }
+
+  private SourceItem incrementalItem(String sourceId) {
+    return new SourceItem(
+        sourceId,
+        "{\"contentid\":\"%s\",\"contenttypeid\":\"12\",\"title\":\"장소\",\"modifiedtime\":\"20261130120000\"}"
+            .formatted(sourceId));
+  }
+
+  private SourceComponent detail(SourceComponentRequest request, Instant time) {
+    String payload =
+        request.component() == Component.IMAGES
+            ? "[]"
+            : "[{\"contentid\":\"%s\",\"title\":\"장소\"}]".formatted(request.sourceId());
+    return new SourceComponent(request.sourceId(), request.component(), payload, time);
   }
 
   @Test

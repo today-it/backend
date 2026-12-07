@@ -72,7 +72,7 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
       Pageable pageable);
 
   /**
-   * 아직 처리하지 않은 성공 원본을 조회한다. 저장 실패가 기록된 원본은 기존 재처리 작업에 맡긴다.
+   * 아직 처리하지 않았거나 지역 미등록으로 보류한 성공 원본을 조회한다. 저장 실패가 기록된 원본은 기존 재처리 작업에 맡긴다.
    *
    * @param provider 공급원 코드
    * @param afterId 직전 묶음의 마지막 ID
@@ -85,7 +85,7 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
           """
           SELECT raw.* FROM external_place_raw raw
           WHERE raw.provider = :provider AND raw.status = 'SUCCESS'
-            AND raw.ingestion_status = 'PENDING'
+            AND raw.ingestion_status IN ('PENDING', 'REGION_NOT_FOUND')
             AND raw.external_place_raw_id > :afterId AND raw.external_place_raw_id <= :upperBound
             AND NOT EXISTS (
                 SELECT 1 FROM place_ingestion_failure failure

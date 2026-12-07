@@ -44,6 +44,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
@@ -100,6 +102,7 @@ class ExternalPlaceRawRepositoryTest {
   /** 각 테스트가 독립적으로 실행되도록 원본 행을 정리합니다. */
   @BeforeEach
   void clearRows() {
+    jdbc.update("DELETE FROM place_collection_list_page");
     jdbc.update("DELETE FROM place_collection_target");
     jdbc.update("DELETE FROM batch_job_instance");
     repository.deleteAllInBatch();
@@ -136,29 +139,37 @@ class ExternalPlaceRawRepositoryTest {
     assertThat(pending.getFirst().payloadJson()).contains("새 이름");
   }
 
-  @Test
+  @ParameterizedTest
+  @CsvSource({
+    "20261130120000, 20261201120000, COMPLETED",
+    "20261130120000, 20261201, COMPLETED",
+    "20261130, 20261130120000, COMPLETED",
+    "20261130120000, 20261130, PENDING"
+  })
   @DisplayName("증분 작업 중단 사이에 더 최신 원본을 확보하면 이전 목록의 상세를 재조회하지 않는다")
-  void keepsNewerRawCollectedWhileIncrementalJobWasStopped() {
+  void keepsNewerRawCollectedWhileIncrementalJobWasStopped(
+      String targetTime, String rawTime, String expectedStatus) {
     // given
     long jobInstanceId = insertJobInstance();
     service.registerChangedTargets(
         jobInstanceId,
         "TOUR_API",
         List.of(
-            new SourceItem("001", "{\"contentid\":\"001\",\"modifiedtime\":\"20261130120000\"}")));
+            new SourceItem(
+                "001", "{\"contentid\":\"001\",\"modifiedtime\":\"%s\"}".formatted(targetTime))));
     String newer =
         PAYLOAD.replace(
-            "\"contentid\":\"001\"", "\"contentid\":\"001\",\"modifiedtime\":\"20261201120000\"");
+            "\"contentid\":\"001\"",
+            "\"contentid\":\"001\",\"modifiedtime\":\"%s\"".formatted(rawTime));
     service.saveSuccess("TOUR_API", "001", newer, FIRST);
 
     // when
     service.restoreIncrementalTargets(jobInstanceId, "TOUR_API");
 
     // then
-    assertThat(queryService.findPendingTargets(jobInstanceId, "TOUR_API", 10)).isEmpty();
-    assertThat(targetStatus(jobInstanceId)).isEqualTo("COMPLETED");
+    assertThat(targetStatus(jobInstanceId)).isEqualTo(expectedStatus);
     assertThat(repository.findByProviderAndSourceId("TOUR_API", "001").orElseThrow().getPayload())
-        .contains("20261201120000");
+        .contains(rawTime);
   }
 
   @Test

@@ -6,6 +6,7 @@ import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
 import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import com.todayit.place.raw.service.model.CollectionListPage;
 import com.todayit.place.raw.service.model.RawIngestionStatus;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -89,6 +90,30 @@ public class ExternalPlaceRawCommandService {
   }
 
   /**
+   * 목록 페이지의 상세 대상과 재개 위치를 같은 트랜잭션에서 커밋한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param scopeIndex 배치 수집 범위 순번, 0부터 시작
+   * @param requested 공급원에 전달한 수정일
+   * @param cursor 이번 페이지의 요청 커서, 첫 페이지면 빈 문자열
+   * @param page 검증된 목록 페이지의 재개 정보
+   * @param items 증분 기간에 속하는 상세 수집 후보
+   */
+  @Transactional
+  public void saveIncrementalPage(
+      long jobInstanceId,
+      String provider,
+      int scopeIndex,
+      LocalDate requested,
+      String cursor,
+      CollectionListPage page,
+      List<SourceItem> items) {
+    registerChangedTargets(jobInstanceId, provider, items);
+    collectionTargets.insertListPage(jobInstanceId, scopeIndex, requested, cursor, page);
+  }
+
+  /**
    * 중단 중에 저장된 최신 원본을 확인하고 남은 상세 실패를 재시도 대상으로 돌린다.
    *
    * @param jobInstanceId 배치 작업 인스턴스 ID
@@ -125,6 +150,7 @@ public class ExternalPlaceRawCommandService {
       throw new IllegalStateException("상세 수집 결과가 있는 작업은 목록을 다시 확보할 수 없습니다.");
     }
     collectionTargets.deletePending(jobInstanceId, provider);
+    collectionTargets.deleteListPages(jobInstanceId);
   }
 
   /**
@@ -160,7 +186,8 @@ public class ExternalPlaceRawCommandService {
   @Transactional
   public boolean failTarget(
       long jobInstanceId, String provider, String sourceId, String listPayload, Reason reason) {
-    if (!collectionTargets.failPending(jobInstanceId, provider, sourceId)) {
+    if (!collectionTargets.failPending(
+        jobInstanceId, provider, sourceId, reason == Reason.TRANSIENT)) {
       return false;
     }
     repository.upsertFailure(provider, sourceId, listPayload, reason.name());
