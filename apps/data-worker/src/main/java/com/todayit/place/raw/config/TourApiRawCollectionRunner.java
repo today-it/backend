@@ -1,6 +1,7 @@
 package com.todayit.place.raw.config;
 
 import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
 import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.RawCollectionProperties.Mode;
 import com.todayit.place.raw.service.PlaceNormalizationQueryService;
@@ -71,7 +72,7 @@ public class TourApiRawCollectionRunner implements ApplicationRunner {
    */
   private void collect() {
     if (properties.mode() == Mode.FULL) {
-      var result =
+      Result result =
           batch.orElseThrow().run(planService.findScopes(properties), properties.limit(), null);
       if (result.errorCode() != null) {
         throw new IllegalStateException("장소 원본 배치 수집 미완료: " + result.errorCode());

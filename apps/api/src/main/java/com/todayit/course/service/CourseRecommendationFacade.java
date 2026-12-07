@@ -268,11 +268,11 @@ public class CourseRecommendationFacade {
   }
 
   /**
-   * 후보 테마와 각 스크랩 코스 테마의 교집합 크기를 합집합 크기로 나누어 평균을 구한다.
+   * 후보 테마와 최근 좋아요 또는 스크랩한 코스의 테마를 비교한다. 각 교집합의 크기를 합집합의 크기로 나눈 뒤 평균을 구한다.
    *
    * @param themes 추천 후보의 테마 이름
-   * @param history 스크랩 코스별 테마 이름 집합
-   * @return 0에서 1 사이의 평균 유사도, 후보 테마나 스크랩 기록이 없으면 0
+   * @param history 최근 활동 코스별 테마 이름 집합
+   * @return 0에서 1 사이의 평균 유사도, 후보 테마나 최근 활동이 없으면 0
    */
   private double similarity(Set<String> themes, List<Set<String>> history) {
     if (themes.isEmpty() || history.isEmpty()) {
