@@ -320,7 +320,8 @@ public class TourApiRawCollectionService {
           }
         }
 
-        page = new CollectionListPage(
+        page =
+            new CollectionListPage(
                 response.nextCursor(),
                 response.totalCount(),
                 response.items().stream().map(SourceItem::sourceId).toList(),
