@@ -14,7 +14,7 @@ import java.util.List;
  * @param title 코스 제목
  * @param status 코스 상태
  * @param visibility 코스 공개 범위
- * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
+ * @param places 방문 순서대로 정렬된 장소 요약 목록, 없으면 빈 목록
  * @param placeCount 포함된 장소 수
  * @param sidoName 시·도 이름
  * @param sigunguName 시·군·구 이름
@@ -43,10 +43,9 @@ public record MyCourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseVisibility visibility,
     @Schema(
-            description = "방문 순서대로 정렬된 코스 내 장소별 대표 썸네일 이미지 URL 목록입니다. 이미지가 있는 장소가 없으면 빈 배열입니다.",
-            example = "[\"https://example.com/place-1.jpg\", \"https://example.com/place-2.jpg\"]",
+            description = "방문 순서(order)대로 정렬된 코스 내 장소 요약 목록입니다. 포함된 장소가 없으면 빈 배열입니다.",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        List<String> thumbnailUrls,
+        List<CourseCardPlaceResponse> places,
     @Schema(description = "포함된 장소 수", example = "3", requiredMode = Schema.RequiredMode.REQUIRED)
         int placeCount,
     @Schema(
@@ -92,9 +91,9 @@ public record MyCourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
-  /** 썸네일 이미지 목록과 테마 목록을 방어적으로 복사합니다. */
+  /** 장소 요약 목록과 테마 목록을 방어적으로 복사합니다. */
   public MyCourseCardResponse {
-    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    places = places == null ? List.of() : List.copyOf(places);
     themes = themes == null ? List.of() : List.copyOf(themes);
   }
 
@@ -105,12 +104,14 @@ public record MyCourseCardResponse(
    * @return 내 코스 카드 응답 DTO
    */
   public static MyCourseCardResponse from(MyCourseCardResult result) {
+    List<CourseCardPlaceResponse> placeResponses =
+        result.places().stream().map(CourseCardPlaceResponse::from).toList();
     return new MyCourseCardResponse(
         result.courseId(),
         result.title(),
         result.status(),
         result.visibility(),
-        result.thumbnailUrls(),
+        placeResponses,
         result.placeCount(),
         result.sidoName(),
         result.sigunguName(),

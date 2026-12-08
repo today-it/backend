@@ -5,6 +5,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CoursePlaceRegion;
 import com.todayit.course.service.model.CourseRecommendationProfile;
@@ -207,7 +208,7 @@ public class CourseRecommendationFacade {
     Map<Integer, Long> likeCounts = counts(recommendations.countLikes(rankedIds));
     Map<Integer, CoursePlaceItem> placeDetails = places.findPlacesByIds(placeIds);
     List<RecommendedCourseResult> results =
-        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts)).toList();
+        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts, now)).toList();
     LOG.info("추천 코스 조회 완료: 후보 {}건, 결과 {}건", candidates.size(), results.size());
     return results;
   }
@@ -221,26 +222,47 @@ public class CourseRecommendationFacade {
    * @return 사용자에게 표시할 추천 코스 카드
    */
   private RecommendedCourseResult toCard(
-      Course course, Map<Integer, CoursePlaceItem> details, Map<Integer, Long> likeCounts) {
-    List<String> thumbnailUrls =
+      Course course,
+      Map<Integer, CoursePlaceItem> details,
+      Map<Integer, Long> likeCounts,
+      LocalDateTime now) {
+    List<CourseCardPlaceResult> cardPlaces =
         course.getCoursePlaces().stream()
             .sorted(Comparator.comparingInt(CoursePlace::getOrder))
-            .map(p -> details.get(p.getPlaceId()))
+            .map(
+                p -> {
+                  CoursePlaceItem item = details.get(p.getPlaceId());
+                  if (item == null) {
+                    return null;
+                  }
+                  String imageUrl =
+                      item.imageUrl() != null && !item.imageUrl().isBlank()
+                          ? item.imageUrl()
+                          : null;
+                  return new CourseCardPlaceResult(
+                      p.getOrder(), item.placeId(), item.name(), item.category(), imageUrl);
+                })
             .filter(Objects::nonNull)
-            .map(CoursePlaceItem::imageUrl)
-            .filter(url -> url != null && !url.isBlank())
             .toList();
+    Integer durationMinutes =
+        course.getEstimatedTotalMinutes() != null
+                && course.getTimeExpiresAt() != null
+                && !now.isAfter(course.getTimeExpiresAt())
+            ? course.getEstimatedTotalMinutes()
+            : null;
     return new RecommendedCourseResult(
         course.getCourseId(),
         course.getTitle(),
         course.getCourseSummary(),
-        thumbnailUrls,
+        cardPlaces,
         regionQueryService.getRegionSummary(
             course.getRegions().stream().map(r -> r.getRegionId()).toList()),
         themeNames(course).stream().sorted().toList(),
+        durationMinutes,
         course.getTransport(),
         course.getCoursePlaces().size(),
         likeCounts.getOrDefault(course.getCourseId(), 0L),
+        course.getCreatedAt(),
         course.getUpdatedAt());
   }
 

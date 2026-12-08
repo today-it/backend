@@ -33,6 +33,7 @@ import com.todayit.course.service.command.UpdateCoursePlaceOrdersCommand;
 import com.todayit.course.service.model.AddCoursePlaceResult;
 import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
 import com.todayit.course.service.model.CourseDetailResult;
@@ -1790,7 +1791,15 @@ class CourseControllerTest {
             1,
             "행궁동 로맨틱 산책 코스",
             "행궁동 일대를 여유롭게 산책하는 데이트 코스입니다.",
-            List.of("https://example.com/place-1.jpg", "https://example.com/place-2.jpg"),
+            List.of(
+                new CourseCardPlaceResult(
+                    1,
+                    10,
+                    "블루엘리펀트 스페이스 성수",
+                    "EXHIBITION_MUSEUM",
+                    "https://example.com/place-1.jpg"),
+                new CourseCardPlaceResult(
+                    2, 20, "어니언 성수", "CAFE_DESSERT", "https://example.com/place-2.jpg")),
             new RegionSummaryResult("41", "경기도", "111", "수원시 장안구"),
             List.of("로맨틱", "아늑함"),
             180,
@@ -1833,10 +1842,16 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.content[0].title").value("행궁동 로맨틱 산책 코스"))
         .andExpect(
             jsonPath("$.data.content[0].courseSummary").value("행궁동 일대를 여유롭게 산책하는 데이트 코스입니다."))
+        .andExpect(jsonPath("$.data.content[0].places[0].order").value(1))
+        .andExpect(jsonPath("$.data.content[0].places[0].placeId").value(10))
+        .andExpect(jsonPath("$.data.content[0].places[0].name").value("블루엘리펀트 스페이스 성수"))
+        .andExpect(jsonPath("$.data.content[0].places[0].category").value("EXHIBITION_MUSEUM"))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrls[0]").value("https://example.com/place-1.jpg"))
-        .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrls[1]").value("https://example.com/place-2.jpg"))
+            jsonPath("$.data.content[0].places[0].imageUrl")
+                .value("https://example.com/place-1.jpg"))
+        .andExpect(jsonPath("$.data.content[0].places[1].order").value(2))
+        .andExpect(jsonPath("$.data.content[0].places[1].name").value("어니언 성수"))
+        .andExpect(jsonPath("$.data.content[0].places[1].category").value("CAFE_DESSERT"))
         .andExpect(jsonPath("$.data.content[0].region.sidoCode").value("41"))
         .andExpect(jsonPath("$.data.content[0].region.sidoName").value("경기도"))
         .andExpect(jsonPath("$.data.content[0].region.sigunguCode").value("111"))
@@ -1950,7 +1965,6 @@ class CourseControllerTest {
             10,
             CourseStatus.DRAFT,
             2L,
-            List.of("https://example.com/images/place-1.jpg"),
             new RegionSummaryResult("11", "서울특별시", "110", "종로구"),
             CourseTransport.WALKING,
             startAt,
@@ -1976,9 +1990,6 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.content[0].courseId").value(10))
         .andExpect(jsonPath("$.data.content[0].status").value("DRAFT"))
         .andExpect(jsonPath("$.data.content[0].version").value(2))
-        .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrls[0]")
-                .value("https://example.com/images/place-1.jpg"))
         .andExpect(jsonPath("$.data.content[0].region.sidoCode").value("11"))
         .andExpect(jsonPath("$.data.content[0].region.sigunguName").value("종로구"))
         .andExpect(jsonPath("$.data.content[0].transport").value("WALKING"))

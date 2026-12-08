@@ -16,7 +16,6 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param status 코스 상태 (DRAFT)
  * @param version 저장된 초안 버전
- * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
  * @param region 코스 지역 요약 정보, 없으면 null
  * @param transport 저장된 이동수단 (CAR, WALKING, PUBLIC_TRANSPORT), 미입력 시 null
  * @param startAt 방문 시작 일시, 미입력 시 null
@@ -40,11 +39,6 @@ public record DraftCourseCardResponse(
             example = "1",
             requiredMode = Schema.RequiredMode.REQUIRED)
         long version,
-    @Schema(
-            description = "방문 순서대로 정렬된 코스 내 장소별 대표 썸네일 이미지 URL 목록입니다. 이미지가 있는 장소가 없으면 빈 배열입니다.",
-            example = "[\"https://example.com/place-1.jpg\", \"https://example.com/place-2.jpg\"]",
-            requiredMode = Schema.RequiredMode.REQUIRED)
-        List<String> thumbnailUrls,
     @Schema(
             description = "코스 지역 요약 정보입니다. 설정된 지역이 없으면 null입니다.",
             nullable = true,
@@ -90,12 +84,11 @@ public record DraftCourseCardResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * 썸네일 이미지 목록과 장소 목록을 방어적으로 복사합니다.
+   * 장소 목록을 방어적으로 복사합니다.
    *
    * @param courseId 코스 식별자
    * @param status 코스 상태
    * @param version 저장된 초안 버전
-   * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록
    * @param region 코스 지역 요약 정보
    * @param transport 저장된 이동수단
    * @param startAt 방문 시작 일시
@@ -106,7 +99,6 @@ public record DraftCourseCardResponse(
    * @param updatedAt 최근 임시저장 일시
    */
   public DraftCourseCardResponse {
-    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
     places = places == null ? List.of() : List.copyOf(places);
   }
 
@@ -123,7 +115,6 @@ public record DraftCourseCardResponse(
         result.courseId(),
         result.status(),
         result.version(),
-        result.thumbnailUrls(),
         CourseConditionRegionResponse.from(result.region()),
         result.transport(),
         result.startAt(),

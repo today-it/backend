@@ -13,7 +13,7 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param title 코스 제목
  * @param courseSummary 코스 소개글
- * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
+ * @param places 방문 순서대로 정렬된 장소 요약 목록, 없으면 빈 목록
  * @param region 코스 지역 요약, 없으면 null
  * @param themes 콘셉트 이름 목록
  * @param durationMinutes 저장된 총 예상시간(분, 미만료), 미확인·만료 시 null
@@ -29,7 +29,7 @@ public record CourseCardResult(
     int courseId,
     String title,
     String courseSummary,
-    List<String> thumbnailUrls,
+    List<CourseCardPlaceResult> places,
     RegionSummaryResult region,
     List<String> themes,
     Integer durationMinutes,
@@ -41,9 +41,9 @@ public record CourseCardResult(
     LocalDateTime createdAt,
     LocalDateTime updatedAt) {
 
-  /** 썸네일 이미지 목록과 콘셉트 목록을 방어적으로 복사합니다. */
+  /** 장소 요약 목록과 콘셉트 목록을 방어적으로 복사합니다. */
   public CourseCardResult {
-    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    places = places == null ? List.of() : List.copyOf(places);
     themes = themes == null ? List.of() : List.copyOf(themes);
   }
 }

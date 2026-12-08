@@ -26,6 +26,7 @@ import com.todayit.course.service.model.AddCoursePlaceResult;
 import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConditionsResult;
 import com.todayit.course.service.model.CourseConfirmPreparation;
@@ -201,7 +202,7 @@ public class CourseFacade implements MemberCourseQueryService {
               RegionSummaryResult regionSummary =
                   regionQueryService.getRegionSummary(courseRegionIds);
 
-              List<String> thumbnailUrls = extractThumbnailUrls(course, placeMap);
+              List<CourseCardPlaceResult> cardPlaces = extractCardPlaces(course, placeMap);
 
               long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
 
@@ -216,7 +217,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getCourseId(),
                   course.getTitle(),
                   course.getCourseSummary(),
-                  thumbnailUrls,
+                  cardPlaces,
                   regionSummary,
                   themes,
                   durationMinutes,
@@ -693,11 +694,6 @@ public class CourseFacade implements MemberCourseQueryService {
                 course -> {
                   List<CoursePlaceDetailResult> places =
                       toCoursePlaceDetailResults(course.getCoursePlaces(), placeMap);
-                  List<String> thumbnailUrls =
-                      places.stream()
-                          .map(CoursePlaceDetailResult::imageUrl)
-                          .filter(url -> url != null && !url.isBlank())
-                          .toList();
                   List<Integer> regionIds =
                       course.getRegions().stream().map(RegionCourse::getRegionId).toList();
                   RegionSummaryResult regionSummary =
@@ -707,7 +703,6 @@ public class CourseFacade implements MemberCourseQueryService {
                       course.getCourseId(),
                       course.getStatus(),
                       course.getVersion(),
-                      thumbnailUrls,
                       regionSummary,
                       course.getTransport(),
                       course.getStartAt(),
@@ -765,7 +760,7 @@ public class CourseFacade implements MemberCourseQueryService {
               String sidoName = regionSummary != null ? regionSummary.sidoName() : null;
               String sigunguName = regionSummary != null ? regionSummary.sigunguName() : null;
 
-              List<String> thumbnailUrls = extractThumbnailUrls(course, placeMap);
+              List<CourseCardPlaceResult> cardPlaces = extractCardPlaces(course, placeMap);
 
               int placeCount = course.getCoursePlaces().size();
               long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
@@ -775,7 +770,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getTitle(),
                   course.getStatus(),
                   course.getVisibility(),
-                  thumbnailUrls,
+                  cardPlaces,
                   placeCount,
                   sidoName,
                   sigunguName,
@@ -789,13 +784,22 @@ public class CourseFacade implements MemberCourseQueryService {
         .toList();
   }
 
-  private List<String> extractThumbnailUrls(Course course, Map<Integer, CoursePlaceItem> placeMap) {
+  private List<CourseCardPlaceResult> extractCardPlaces(
+      Course course, Map<Integer, CoursePlaceItem> placeMap) {
     return course.getCoursePlaces().stream()
         .sorted(Comparator.comparingInt(CoursePlace::getOrder))
-        .map(cp -> placeMap.get(cp.getPlaceId()))
+        .map(
+            cp -> {
+              CoursePlaceItem item = placeMap.get(cp.getPlaceId());
+              if (item == null) {
+                return null;
+              }
+              String imageUrl =
+                  item.imageUrl() != null && !item.imageUrl().isBlank() ? item.imageUrl() : null;
+              return new CourseCardPlaceResult(
+                  cp.getOrder(), item.placeId(), item.name(), item.category(), imageUrl);
+            })
         .filter(Objects::nonNull)
-        .map(CoursePlaceItem::imageUrl)
-        .filter(url -> url != null && !url.isBlank())
         .toList();
   }
 

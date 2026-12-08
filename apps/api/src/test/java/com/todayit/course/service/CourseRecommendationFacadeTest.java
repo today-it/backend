@@ -14,6 +14,7 @@ import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.entity.Theme;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CoursePlaceRegion;
 import com.todayit.course.service.model.CourseRecommendationProfile;
@@ -128,12 +129,15 @@ class CourseRecommendationFacadeTest {
   }
 
   @Test
-  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 방문 순서대로 장소별 대표 이미지 목록을 설정한다")
+  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 방문 순서대로 장소 요약 목록과 예상시간·생성일시를 설정한다")
   void filtersByPlaceRegionConceptAndTransportTogether() {
     // given
     when(members.getRecommendationProfile("member"))
         .thenReturn(new CourseRecommendationProfile(true, null, null));
     Course matching = course(1, "감성적");
+    LocalDateTime now = LocalDateTime.now(CLOCK);
+    ReflectionTestUtils.setField(matching, "estimatedTotalMinutes", 150);
+    ReflectionTestUtils.setField(matching, "timeExpiresAt", now.plusHours(1));
     matching.getCoursePlaces().add(CoursePlace.create(matching, 14, 3, 30));
     matching.getCoursePlaces().add(CoursePlace.create(matching, 15, 2, 30));
     matching.getCoursePlaces().add(CoursePlace.create(matching, 12, 1, 30));
@@ -157,7 +161,14 @@ class CourseRecommendationFacadeTest {
 
     // then
     assertThat(results).extracting(RecommendedCourseResult::courseId).containsExactly(1);
-    assertThat(results.getFirst().thumbnailUrls()).containsExactly("image-1", "image-3");
+    RecommendedCourseResult card = results.getFirst();
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 12, "카페", "CAFE", "image-1"),
+            new CourseCardPlaceResult(2, 15, "식당", "RESTAURANT", null),
+            new CourseCardPlaceResult(3, 14, "공원", "NATURE_WALK", "image-3"));
+    assertThat(card.durationMinutes()).isEqualTo(150);
+    assertThat(card.createdAt()).isEqualTo(matching.getCreatedAt());
   }
 
   @Test

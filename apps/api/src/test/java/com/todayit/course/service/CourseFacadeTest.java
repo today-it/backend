@@ -38,6 +38,7 @@ import com.todayit.course.service.model.AddCoursePlaceResult;
 import com.todayit.course.service.model.ConfirmCourseResult;
 import com.todayit.course.service.model.CopyCourseResult;
 import com.todayit.course.service.model.CourseAuthorProfile;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CourseCardResult;
 import com.todayit.course.service.model.CourseConfirmPreparation;
 import com.todayit.course.service.model.CourseDetailResult;
@@ -180,8 +181,12 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("행궁동 데이트 코스");
     assertThat(card.courseSummary()).isEqualTo("행궁동 감성 산책 코스");
-    assertThat(card.thumbnailUrls())
-        .containsExactly("https://example.com/place-1.jpg", "https://example.com/place-3.jpg");
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "https://example.com/place-1.jpg"),
+            new CourseCardPlaceResult(2, 15, "장소 2", "RESTAURANT", null),
+            new CourseCardPlaceResult(
+                3, 20, "장소 3", "NATURE_WALK", "https://example.com/place-3.jpg"));
     assertThat(card.region().sidoName()).isEqualTo("경기도");
     assertThat(card.region().sigunguName()).isEqualTo("수원시 장안구");
     assertThat(card.themes()).containsExactly("로맨틱");
@@ -245,7 +250,7 @@ class CourseFacadeTest {
     // then
     assertThat(result.content()).hasSize(1);
     assertThat(result.content().getFirst().durationMinutes()).isNull();
-    assertThat(result.content().getFirst().thumbnailUrls()).isEmpty();
+    assertThat(result.content().getFirst().places()).isEmpty();
   }
 
   @Test
@@ -655,7 +660,10 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("스크랩한 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrls()).containsExactly("http://image-1.jpg", "http://image-2.jpg");
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "http://image-1.jpg"),
+            new CourseCardPlaceResult(2, 20, "장소 2", "RESTAURANT", "http://image-2.jpg"));
     assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
@@ -720,7 +728,10 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("내 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrls()).containsExactly("http://image-1.jpg");
+    assertThat(card.places())
+        .containsExactly(
+            new CourseCardPlaceResult(1, 10, "장소 1", "CAFE", "http://image-1.jpg"),
+            new CourseCardPlaceResult(2, 20, "장소 2", "RESTAURANT", null));
     assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
@@ -864,8 +875,6 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(10);
     assertThat(card.status()).isEqualTo(CourseStatus.DRAFT);
     assertThat(card.version()).isEqualTo(1L);
-    assertThat(card.thumbnailUrls())
-        .containsExactly("https://example.com/first.jpg", "https://example.com/second.jpg");
     assertThat(card.transport()).isNull();
     assertThat(card.startAt()).isNull();
     assertThat(card.endAt()).isNull();

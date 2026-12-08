@@ -14,7 +14,7 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param title 저장된 코스 제목
  * @param courseSummary 저장된 소개글
- * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
+ * @param places 방문 순서대로 정렬된 장소 요약 목록, 없으면 빈 목록
  * @param region 코스 지역 요약, 없으면 null
  * @param themes 콘셉트 이름 목록
  * @param durationMinutes 저장된 총 예상시간(분, 미만료), 미확인·만료 시 null
@@ -43,10 +43,9 @@ public record CourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String courseSummary,
     @Schema(
-            description = "방문 순서대로 정렬된 코스 내 장소별 대표 썸네일 이미지 URL 목록입니다. 이미지가 있는 장소가 없으면 빈 배열입니다.",
-            example = "[\"https://example.com/place-1.jpg\", \"https://example.com/place-2.jpg\"]",
+            description = "방문 순서(order)대로 정렬된 코스 내 장소 요약 목록입니다. 포함된 장소가 없으면 빈 배열입니다.",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        List<String> thumbnailUrls,
+        List<CourseCardPlaceResponse> places,
     @Schema(
             description = "코스 지역 요약 정보입니다.",
             nullable = true,
@@ -98,9 +97,9 @@ public record CourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
-  /** 썸네일 이미지 목록과 콘셉트 목록을 방어적으로 복사합니다. */
+  /** 장소 요약 목록과 콘셉트 목록을 방어적으로 복사합니다. */
   public CourseCardResponse {
-    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    places = places == null ? List.of() : List.copyOf(places);
     themes = themes == null ? List.of() : List.copyOf(themes);
   }
 
@@ -111,11 +110,13 @@ public record CourseCardResponse(
    * @return 코스 카드 응답 DTO
    */
   public static CourseCardResponse from(CourseCardResult result) {
+    List<CourseCardPlaceResponse> placeResponses =
+        result.places().stream().map(CourseCardPlaceResponse::from).toList();
     return new CourseCardResponse(
         result.courseId(),
         result.title(),
         result.courseSummary(),
-        result.thumbnailUrls(),
+        placeResponses,
         CourseConditionRegionResponse.from(result.region()),
         result.themes(),
         result.durationMinutes(),

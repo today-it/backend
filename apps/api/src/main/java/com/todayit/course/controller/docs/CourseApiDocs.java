@@ -95,7 +95,22 @@ public interface CourseApiDocs {
                             "courseId": 1,
                             "title": "행궁동 로맨틱 산책 코스",
                             "courseSummary": "행궁동 일대를 여유롭게 산책하는 데이트 코스입니다.",
-                            "thumbnailUrls": ["https://example.com/place-1.jpg", "https://example.com/place-2.jpg"],
+                            "places": [
+                              {
+                                "order": 1,
+                                "placeId": 10,
+                                "name": "블루엘리펀트 스페이스 성수",
+                                "category": "EXHIBITION_MUSEUM",
+                                "imageUrl": "https://example.com/place-1.jpg"
+                              },
+                              {
+                                "order": 2,
+                                "placeId": 20,
+                                "name": "어니언 성수",
+                                "category": "CAFE_DESSERT",
+                                "imageUrl": "https://example.com/place-2.jpg"
+                              }
+                            ],
                             "region": {
                               "sidoCode": "41",
                               "sidoName": "경기도",
@@ -1692,7 +1707,6 @@ public interface CourseApiDocs {
                                     "courseId": 10,
                                     "status": "DRAFT",
                                     "version": 2,
-                                    "thumbnailUrls": ["https://example.com/images/place-1.jpg"],
                                     "region": {
                                       "sidoCode": "11",
                                       "sidoName": "서울특별시",
