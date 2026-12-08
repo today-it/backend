@@ -725,7 +725,7 @@ public class CourseFacade implements MemberCourseQueryService {
   }
 
   /**
-   * 목록의 순서를 유지하고 각 코스의 첫 방문 장소에서 대표 이미지를 선택한다. 좋아요 집계가 없는 코스에는 0을 사용한다.
+   * 목록의 순서를 유지하고 각 코스의 방문 순서대로 장소 요약 목록을 조립한다. 좋아요 집계가 없는 코스에는 0을 사용한다.
    *
    * @param courses 정렬과 페이징이 적용된 코스 목록
    * @return 내 코스 또는 스크랩 목록에서 사용할 카드 결과

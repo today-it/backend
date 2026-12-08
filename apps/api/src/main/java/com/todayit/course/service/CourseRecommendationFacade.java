@@ -214,11 +214,12 @@ public class CourseRecommendationFacade {
   }
 
   /**
-   * 추천 코스에 첫 방문 장소의 이미지와 좋아요 수를 채우며, 이미지를 찾을 수 없으면 빈 값으로 둔다.
+   * 추천 코스에 방문 순서대로 정렬된 장소 요약 목록, 미만료 예상 소요시간, 좋아요 수를 채운다.
    *
    * @param course 카드로 표시할 추천 코스
    * @param details 장소 식별자별 조회 결과
    * @param likeCounts 코스 식별자별 좋아요 수
+   * @param now 예상시간 만료 여부를 판단하는 기준 시각
    * @return 사용자에게 표시할 추천 코스 카드
    */
   private RecommendedCourseResult toCard(

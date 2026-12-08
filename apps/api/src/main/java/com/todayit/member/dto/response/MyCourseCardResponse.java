@@ -1,5 +1,6 @@
 package com.todayit.member.dto.response;
 
+import com.todayit.course.dto.response.CourseCardPlaceResponse;
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseVisibility;
 import com.todayit.course.service.model.MyCourseCardResult;
