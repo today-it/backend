@@ -2312,4 +2312,88 @@ class CourseCommandServiceTest {
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
     verify(courses, never()).confirmCourse(anyInt(), any(), any(), any(), any(), any(), any());
   }
+
+  @Test
+  @DisplayName("장소를 추가하면 예상시간 스냅샷 무효화 및 버전 증가 쿼리를 호출한다")
+  void invalidatesTimeEstimateAndIncrementsVersionOnAddPlace() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraft(
+            "member-1", "공개 코스", CourseTransport.WALKING, baseTime, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(course, "courseId", 1);
+    populateTimeEstimate(course, 1L, 30, 90, baseTime);
+    addPlace(course, 10, null, 30);
+    addPlace(course, 20, null, 30);
+    when(courses.findByIdAndMemberIdForUpdate(1, "member-1")).thenReturn(Optional.of(course));
+    when(courses.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    service.addPlace("member-1", new AddCoursePlaceCommand(1, 30, null, 180));
+
+    // then
+    verify(courses).invalidateTimeEstimate(eq(1), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("장소 순서를 변경하면 예상시간 스냅샷 무효화 및 버전 증가 쿼리를 호출한다")
+  void invalidatesTimeEstimateAndIncrementsVersionOnUpdatePlaceOrders() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraft(
+            "member-1", "코스", CourseTransport.WALKING, baseTime, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(course, "courseId", 1);
+    populateTimeEstimate(course, 2L, 25, 130, baseTime);
+    CoursePlace p1 = addPlace(course, 10, null, 60);
+    CoursePlace p2 = addPlace(course, 20, null, 45);
+    ReflectionTestUtils.setField(p1, "coursePlaceId", 101);
+    ReflectionTestUtils.setField(p2, "coursePlaceId", 102);
+    when(courses.findByIdAndMemberIdForUpdate(1, "member-1")).thenReturn(Optional.of(course));
+    when(courses.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    service.updatePlaceOrders("member-1", new UpdateCoursePlaceOrdersCommand(1, List.of(102, 101)));
+
+    // then
+    verify(courses).invalidateTimeEstimate(eq(1), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("장소를 삭제하면 예상시간 스냅샷 무효화 및 버전 증가 쿼리를 호출한다")
+  void invalidatesTimeEstimateAndIncrementsVersionOnRemovePlace() {
+    // given
+    LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraft(
+            "member-1", "코스", CourseTransport.WALKING, baseTime, null, List.of(), baseTime);
+    ReflectionTestUtils.setField(course, "courseId", 1);
+    populateTimeEstimate(course, 3L, 20, 125, baseTime);
+    CoursePlace p1 = addPlace(course, 10, null, 60);
+    CoursePlace p2 = addPlace(course, 20, null, 45);
+    ReflectionTestUtils.setField(p1, "coursePlaceId", 101);
+    ReflectionTestUtils.setField(p2, "coursePlaceId", 102);
+    when(courses.findByIdAndMemberIdForUpdate(1, "member-1")).thenReturn(Optional.of(course));
+    when(courses.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    // when
+    service.removePlace("member-1", 1, 102);
+
+    // then
+    verify(courses).invalidateTimeEstimate(eq(1), any(LocalDateTime.class));
+  }
+
+  private void populateTimeEstimate(
+      Course course,
+      long version,
+      int totalTravelMinutes,
+      int estimatedTotalMinutes,
+      LocalDateTime calculatedAt) {
+    ReflectionTestUtils.setField(course, "version", version);
+    ReflectionTestUtils.setField(course, "totalTravelMinutes", totalTravelMinutes);
+    ReflectionTestUtils.setField(course, "estimatedTotalMinutes", estimatedTotalMinutes);
+    ReflectionTestUtils.setField(course, "timeEstimateVersion", version);
+    ReflectionTestUtils.setField(course, "timeCalculatedAt", calculatedAt);
+    ReflectionTestUtils.setField(course, "timeExpiresAt", calculatedAt.plusHours(24));
+  }
 }

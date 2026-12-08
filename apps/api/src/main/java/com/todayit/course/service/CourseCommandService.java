@@ -169,6 +169,8 @@ public class CourseCommandService {
                         && cp.getOrder() == coursePlace.getOrder())
             .findFirst()
             .orElse(coursePlace);
+    List<CoursePlace> savedPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(command.courseId(), LocalDateTime.now());
 
     LOG.info(
         "코스 장소 추가 저장: courseId={}, coursePlaceId={}, placeId={}, order={}, stayMinutes={}",
@@ -177,7 +179,7 @@ public class CourseCommandService {
         persistedPlace.getPlaceId(),
         persistedPlace.getOrder(),
         persistedPlace.getStayMinute());
-    return new AddCoursePlaceEntities(persistedPlace, savedCourse.getCoursePlaces());
+    return new AddCoursePlaceEntities(persistedPlace, savedPlaces);
   }
 
   /**
@@ -204,11 +206,10 @@ public class CourseCommandService {
     courseRepository.flush();
     confirmReorder(course);
     Course savedCourse = courseRepository.saveAndFlush(course);
-    LOG.info(
-        "코스 장소 순서 변경 저장: courseId={}, placeCount={}",
-        command.courseId(),
-        savedCourse.getCoursePlaces().size());
-    return savedCourse.getCoursePlaces();
+    List<CoursePlace> savedPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(command.courseId(), LocalDateTime.now());
+    LOG.info("코스 장소 순서 변경 저장: courseId={}, placeCount={}", command.courseId(), savedPlaces.size());
+    return savedPlaces;
   }
 
   /**
@@ -244,12 +245,14 @@ public class CourseCommandService {
       restoreShiftedOrdersForRemoval(subsequentPlaces);
     }
     Course savedCourse = courseRepository.saveAndFlush(course);
+    List<CoursePlace> remainingPlaces = List.copyOf(savedCourse.getCoursePlaces());
+    courseRepository.invalidateTimeEstimate(courseId, LocalDateTime.now());
     LOG.info(
         "코스 장소 삭제 저장: courseId={}, coursePlaceId={}, remainingPlaceCount={}",
         courseId,
         coursePlaceId,
-        savedCourse.getCoursePlaces().size());
-    return savedCourse.getCoursePlaces();
+        remainingPlaces.size());
+    return remainingPlaces;
   }
 
   /**

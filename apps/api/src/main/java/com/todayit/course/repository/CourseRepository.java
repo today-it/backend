@@ -322,7 +322,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   int increaseViewCount(@Param("courseId") int courseId);
 
   /**
-   * 임시저장 코스의 생성 조건을 수정합니다.
+   * 임시저장 코스의 생성 조건을 수정하고 기존 예상시간 스냅샷을 무효화하며 편집 버전을 1 증가시킵니다.
    *
    * @param courseId 코스 식별자
    * @param startAt 방문 시작 일시
@@ -338,6 +338,12 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       set c.startAt = :startAt,
           c.endAt = :endAt,
           c.transport = :transport,
+          c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
           c.updatedAt = :updatedAt
       where c.courseId = :courseId
       """)
@@ -427,7 +433,30 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 코스의 이동수단을 변경합니다.
+   * 코스 편집으로 기존 예상시간 스냅샷을 무효화하고 편집 버전을 1 증가시킵니다.
+   *
+   * @param courseId 코스 식별자
+   * @param updatedAt 수정 시각
+   * @return 변경된 행 수
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update Course c
+      set c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
+          c.updatedAt = :updatedAt
+      where c.courseId = :courseId
+      """)
+  int invalidateTimeEstimate(
+      @Param("courseId") int courseId, @Param("updatedAt") LocalDateTime updatedAt);
+
+  /**
+   * 코스의 이동수단을 변경하고 기존 예상시간 스냅샷을 무효화하며 편집 버전을 1 증가시킵니다.
    *
    * @param courseId 코스 식별자
    * @param transport 변경할 이동수단
@@ -439,6 +468,12 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       """
       update Course c
       set c.transport = :transport,
+          c.version = c.version + 1,
+          c.totalTravelMinutes = null,
+          c.estimatedTotalMinutes = null,
+          c.timeEstimateVersion = null,
+          c.timeCalculatedAt = null,
+          c.timeExpiresAt = null,
           c.updatedAt = :updatedAt
       where c.courseId = :courseId
       """)

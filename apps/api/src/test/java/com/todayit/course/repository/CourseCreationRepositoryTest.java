@@ -319,6 +319,10 @@ class CourseCreationRepositoryTest {
             LocalDateTime.of(2026, 11, 24, 9, 0));
     course = courses.saveAndFlush(course);
     int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 24, 10, 0);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
 
     LocalDateTime newStartAt = LocalDateTime.of(2026, 12, 2, 9, 0);
     LocalDateTime newEndAt = LocalDateTime.of(2026, 12, 2, 18, 0);
@@ -336,6 +340,12 @@ class CourseCreationRepositoryTest {
     assertThat(updated.getStartAt()).isEqualTo(newStartAt);
     assertThat(updated.getEndAt()).isEqualTo(newEndAt);
     assertThat(updated.getTransport()).isEqualTo(CourseTransport.PUBLIC_TRANSPORT);
+    assertThat(updated.getVersion()).isEqualTo(2L);
+    assertThat(updated.getTotalTravelMinutes()).isNull();
+    assertThat(updated.getEstimatedTotalMinutes()).isNull();
+    assertThat(updated.getTimeEstimateVersion()).isNull();
+    assertThat(updated.getTimeCalculatedAt()).isNull();
+    assertThat(updated.getTimeExpiresAt()).isNull();
     assertThat(updated.getUpdatedAt()).isEqualTo(updatedAt);
   }
 
@@ -354,6 +364,10 @@ class CourseCreationRepositoryTest {
             LocalDateTime.of(2026, 11, 24, 9, 0));
     course = courses.saveAndFlush(course);
     int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 11, 24, 10, 0);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
 
     LocalDateTime updatedAt = LocalDateTime.of(2026, 11, 24, 16, 0);
 
@@ -365,6 +379,12 @@ class CourseCreationRepositoryTest {
     assertThat(updatedCount).isEqualTo(1);
     Course updated = courses.findById(courseId).orElseThrow();
     assertThat(updated.getTransport()).isEqualTo(CourseTransport.WALKING);
+    assertThat(updated.getVersion()).isEqualTo(2L);
+    assertThat(updated.getTotalTravelMinutes()).isNull();
+    assertThat(updated.getEstimatedTotalMinutes()).isNull();
+    assertThat(updated.getTimeEstimateVersion()).isNull();
+    assertThat(updated.getTimeCalculatedAt()).isNull();
+    assertThat(updated.getTimeExpiresAt()).isNull();
     assertThat(updated.getUpdatedAt()).isEqualTo(updatedAt);
   }
 
@@ -677,5 +697,36 @@ class CourseCreationRepositoryTest {
     assertThat(reloaded.getStatus()).isEqualTo(CourseStatus.ACTIVE);
     assertThat(reloaded.getVisibility()).isEqualTo(CourseVisibility.PUBLIC);
     assertThat(reloaded.getUpdatedAt()).isEqualTo(confirmedAt);
+  }
+
+  @Test
+  @DisplayName("레포지토리에서 예상시간 스냅샷을 무효화하면 DB의 스냅샷이 비워지고 버전이 증가한다")
+  void persistsTimeEstimateInvalidationAndVersionIncrement() {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course course =
+        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    course = courses.saveAndFlush(course);
+    int courseId = course.getCourseId();
+    LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
+    courses.updateTimeEstimate(
+        courseId, 30, 90, 1L, calculatedAt, calculatedAt.plusHours(24), calculatedAt);
+    entities.clear();
+
+    // when
+    LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 11, 0);
+    int updatedCount = courses.invalidateTimeEstimate(courseId, updatedAt);
+    entities.clear();
+
+    // then
+    assertThat(updatedCount).isEqualTo(1);
+    Course reloaded = courses.findById(courseId).orElseThrow();
+    assertThat(reloaded.getVersion()).isEqualTo(2L);
+    assertThat(reloaded.getTotalTravelMinutes()).isNull();
+    assertThat(reloaded.getEstimatedTotalMinutes()).isNull();
+    assertThat(reloaded.getTimeEstimateVersion()).isNull();
+    assertThat(reloaded.getTimeCalculatedAt()).isNull();
+    assertThat(reloaded.getTimeExpiresAt()).isNull();
+    assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
   }
 }
