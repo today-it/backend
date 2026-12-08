@@ -1754,7 +1754,7 @@ public interface CourseApiDocs {
                       name = "잘못된 페이지 조건",
                       value =
                           """
-                          {"success":false,"code":"INVALID_PAGINATION","message":"페이지 번호는 0 이상, 크기는 1 이상이어야 합니다."}
+                          {"success":false,"code":"INVALID_PAGINATION","message":"페이지 요청값이 올바르지 않습니다."}
                           """),
                   @ExampleObject(
                       name = "잘못된 정렬 기준",
@@ -1895,10 +1895,64 @@ public interface CourseApiDocs {
                 schema = @Schema(implementation = ErrorResponse.class),
                 examples = {
                   @ExampleObject(
+                      name = "코스 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_ID","message":"코스 식별자는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "지역 코드 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_REGION","message":"시도 코드는 2자리, 시군구 코드는 3자리이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "시작 시각 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_START_AT_REQUIRED","message":"시작 시각은 필수입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "종료 시각 또는 소요 시간 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_END_AT","message":"종료 시각은 시작 시각 이후이어야 합니다."}
+                          """),
+                  @ExampleObject(
                       name = "방문 목록 오류",
                       value =
                           """
                           {"success":false,"code":"INVALID_DRAFT_PLACES","message":"임시저장 방문 장소 목록이 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_PLACE_ID","message":"장소 식별자는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "코스 장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ID","message":"코스 장소 식별자가 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "방문 순서 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ORDER","message":"방문 순서는 1 이상이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "임시저장 체류 시간 범위 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_DRAFT_STAY_MINUTE","message":"체류 시간은 1분 이상 600분 이하이어야 합니다."}
+                          """),
+                  @ExampleObject(
+                      name = "동일 장소 중복 추가 초과",
+                      value =
+                          """
+                          {"success":false,"code":"MAX_PLACE_DUPLICATION_EXCEEDED","message":"동일한 장소는 코스에 최대 2회까지만 추가할 수 있습니다."}
                           """),
                   @ExampleObject(
                       name = "허용되지 않은 필드 포함",
@@ -2125,6 +2179,18 @@ public interface CourseApiDocs {
                           {"success":false,"code":"INVALID_CONFIRM_PLACES","message":"확정할 방문 장소 목록이 저장된 임시저장 정보와 일치하지 않습니다."}
                           """),
                   @ExampleObject(
+                      name = "코스 장소 식별자 오류",
+                      value =
+                          """
+                          {"success":false,"code":"INVALID_COURSE_PLACE_ID","message":"코스 장소 식별자가 올바르지 않습니다."}
+                          """),
+                  @ExampleObject(
+                      name = "이동수단 누락",
+                      value =
+                          """
+                          {"success":false,"code":"COURSE_TRANSPORT_REQUIRED","message":"이동수단은 필수입니다."}
+                          """),
+                  @ExampleObject(
                       name = "이동수단 불일치",
                       value =
                           """
@@ -2135,6 +2201,12 @@ public interface CourseApiDocs {
                       value =
                           """
                           {"success":false,"code":"COURSE_VISIBILITY_REQUIRED","message":"공개 범위는 필수입니다."}
+                          """),
+                  @ExampleObject(
+                      name = "동일 장소 중복 추가 초과",
+                      value =
+                          """
+                          {"success":false,"code":"MAX_PLACE_DUPLICATION_EXCEEDED","message":"동일한 장소는 코스에 최대 2회까지만 추가할 수 있습니다."}
                           """)
                 })),
     @ApiResponse(

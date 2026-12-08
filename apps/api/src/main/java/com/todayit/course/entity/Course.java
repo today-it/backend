@@ -130,7 +130,6 @@ public class Course {
     this.startAt = startAt;
     this.endAt = endAt;
     this.viewCount = 0;
-    this.version = 1L;
     this.status = CourseStatus.DRAFT;
     this.visibility = CourseVisibility.PRIVATE;
     this.createdAt = createdAt;
@@ -153,7 +152,6 @@ public class Course {
     this.startAt = null;
     this.endAt = null;
     this.viewCount = 0;
-    this.version = 1L;
     this.status = CourseStatus.DRAFT;
     this.visibility = CourseVisibility.PRIVATE;
     this.createdAt = createdAt;
