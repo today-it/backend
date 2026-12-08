@@ -470,7 +470,7 @@ class MemberControllerTest {
             "데이트 코스",
             CourseStatus.ACTIVE,
             CourseVisibility.PUBLIC,
-            "https://example.com/place.jpg",
+            List.of("https://example.com/place-1.jpg", "https://example.com/place-2.jpg"),
             2,
             "서울특별시",
             "종로구",
@@ -503,7 +503,9 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.content[0].status").value("ACTIVE"))
         .andExpect(jsonPath("$.data.content[0].visibility").value("PUBLIC"))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl").value("https://example.com/place.jpg"))
+            jsonPath("$.data.content[0].thumbnailUrls[0]").value("https://example.com/place-1.jpg"))
+        .andExpect(
+            jsonPath("$.data.content[0].thumbnailUrls[1]").value("https://example.com/place-2.jpg"))
         .andExpect(jsonPath("$.data.content[0].placeCount").value(2))
         .andExpect(jsonPath("$.data.content[0].sidoName").value("서울특별시"))
         .andExpect(jsonPath("$.data.content[0].sigunguName").value("종로구"))
@@ -526,7 +528,7 @@ class MemberControllerTest {
             "스크랩 데이트 코스",
             CourseStatus.ACTIVE,
             CourseVisibility.PUBLIC,
-            "https://example.com/place.jpg",
+            List.of("https://example.com/place-1.jpg", "https://example.com/place-2.jpg"),
             2,
             "서울특별시",
             "종로구",
@@ -559,7 +561,9 @@ class MemberControllerTest {
         .andExpect(jsonPath("$.data.content[0].status").value("ACTIVE"))
         .andExpect(jsonPath("$.data.content[0].visibility").value("PUBLIC"))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl").value("https://example.com/place.jpg"))
+            jsonPath("$.data.content[0].thumbnailUrls[0]").value("https://example.com/place-1.jpg"))
+        .andExpect(
+            jsonPath("$.data.content[0].thumbnailUrls[1]").value("https://example.com/place-2.jpg"))
         .andExpect(jsonPath("$.data.content[0].placeCount").value(2))
         .andExpect(jsonPath("$.data.content[0].sidoName").value("서울특별시"))
         .andExpect(jsonPath("$.data.content[0].sigunguName").value("종로구"))

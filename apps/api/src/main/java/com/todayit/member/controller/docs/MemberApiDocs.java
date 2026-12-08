@@ -636,7 +636,7 @@ public interface MemberApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrl\":\"https://example.com/place.jpg\",\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
+                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrls\":[\"https://example.com/place-1.jpg\",\"https://example.com/place-2.jpg\"],\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
     @ApiResponse(
         responseCode = "400",
         description = "잘못된 페이지 요청",
@@ -715,7 +715,7 @@ public interface MemberApiDocs {
                 examples =
                     @ExampleObject(
                         value =
-                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrl\":\"https://example.com/place.jpg\",\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
+                            "{\"success\":true,\"data\":{\"content\":[{\"courseId\":1,\"title\":\"데이트 코스\",\"status\":\"ACTIVE\",\"visibility\":\"PUBLIC\",\"thumbnailUrls\":[\"https://example.com/place-1.jpg\",\"https://example.com/place-2.jpg\"],\"placeCount\":3,\"sidoName\":\"서울특별시\",\"sigunguName\":\"종로구\",\"themes\":[\"카페·디저트\"],\"likeCount\":5,\"startAt\":\"2026-11-24T10:00:00\",\"endAt\":\"2026-11-24T18:00:00\",\"createdAt\":\"2026-11-24T09:00:00\",\"updatedAt\":\"2026-11-24T12:00:00\"}],\"page\":0,\"size\":20,\"totalElements\":1,\"totalPages\":1}}"))),
     @ApiResponse(
         responseCode = "400",
         description = "잘못된 페이지 요청",

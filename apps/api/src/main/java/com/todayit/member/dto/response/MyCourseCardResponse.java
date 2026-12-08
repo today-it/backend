@@ -14,7 +14,7 @@ import java.util.List;
  * @param title 코스 제목
  * @param status 코스 상태
  * @param visibility 코스 공개 범위
- * @param thumbnailUrl 코스 대표 썸네일 이미지 URL
+ * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
  * @param placeCount 포함된 장소 수
  * @param sidoName 시·도 이름
  * @param sigunguName 시·군·구 이름
@@ -43,11 +43,10 @@ public record MyCourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         CourseVisibility visibility,
     @Schema(
-            description = "대표 썸네일 이미지 URL",
-            example = "https://example.com/place.jpg",
-            nullable = true,
+            description = "방문 순서대로 정렬된 코스 내 장소별 대표 썸네일 이미지 URL 목록입니다. 이미지가 있는 장소가 없으면 빈 배열입니다.",
+            example = "[\"https://example.com/place-1.jpg\", \"https://example.com/place-2.jpg\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        String thumbnailUrl,
+        List<String> thumbnailUrls,
     @Schema(description = "포함된 장소 수", example = "3", requiredMode = Schema.RequiredMode.REQUIRED)
         int placeCount,
     @Schema(
@@ -93,6 +92,12 @@ public record MyCourseCardResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
 
+  /** 썸네일 이미지 목록과 테마 목록을 방어적으로 복사합니다. */
+  public MyCourseCardResponse {
+    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    themes = themes == null ? List.of() : List.copyOf(themes);
+  }
+
   /**
    * 코스 카드 조회 결과를 회원 API 응답으로 변환한다.
    *
@@ -105,7 +110,7 @@ public record MyCourseCardResponse(
         result.title(),
         result.status(),
         result.visibility(),
-        result.thumbnailUrl(),
+        result.thumbnailUrls(),
         result.placeCount(),
         result.sidoName(),
         result.sigunguName(),

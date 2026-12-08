@@ -14,7 +14,7 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param title 저장된 코스 제목
  * @param courseSummary 저장된 소개글
- * @param thumbnailUrl 대표 이미지, 없으면 null
+ * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
  * @param region 코스 지역 요약, 없으면 null
  * @param themes 콘셉트 이름 목록
  * @param transport 이동수단 (CAR, WALKING, PUBLIC_TRANSPORT), 미확인 시 null
@@ -41,11 +41,10 @@ public record RecommendedCourseResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String courseSummary,
     @Schema(
-            description = "대표 썸네일 이미지 URL입니다. 이미지가 없으면 null입니다.",
-            example = "https://example.com/place.jpg",
-            nullable = true,
+            description = "방문 순서대로 정렬된 코스 내 장소별 대표 썸네일 이미지 URL 목록입니다. 이미지가 있는 장소가 없으면 빈 배열입니다.",
+            example = "[\"https://example.com/place-1.jpg\", \"https://example.com/place-2.jpg\"]",
             requiredMode = Schema.RequiredMode.REQUIRED)
-        String thumbnailUrl,
+        List<String> thumbnailUrls,
     @Schema(
             description = "코스 지역 요약 정보입니다.",
             nullable = true,
@@ -85,9 +84,10 @@ public record RecommendedCourseResponse(
             nullable = true,
             requiredMode = Schema.RequiredMode.REQUIRED)
         LocalDateTime updatedAt) {
-  /** 콘셉트 목록을 방어적으로 복사합니다. */
+  /** 썸네일 이미지 목록과 콘셉트 목록을 방어적으로 복사합니다. */
   public RecommendedCourseResponse {
-    themes = List.copyOf(themes);
+    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    themes = themes == null ? List.of() : List.copyOf(themes);
   }
 
   /**
@@ -101,7 +101,7 @@ public record RecommendedCourseResponse(
         result.courseId(),
         result.title(),
         result.courseSummary(),
-        result.thumbnailUrl(),
+        result.thumbnailUrls(),
         CourseConditionRegionResponse.from(result.region()),
         result.themes(),
         result.transport(),

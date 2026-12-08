@@ -1790,7 +1790,7 @@ class CourseControllerTest {
             1,
             "행궁동 로맨틱 산책 코스",
             "행궁동 일대를 여유롭게 산책하는 데이트 코스입니다.",
-            "https://example.com/place.jpg",
+            List.of("https://example.com/place-1.jpg", "https://example.com/place-2.jpg"),
             new RegionSummaryResult("41", "경기도", "111", "수원시 장안구"),
             List.of("로맨틱", "아늑함"),
             180,
@@ -1834,7 +1834,9 @@ class CourseControllerTest {
         .andExpect(
             jsonPath("$.data.content[0].courseSummary").value("행궁동 일대를 여유롭게 산책하는 데이트 코스입니다."))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl").value("https://example.com/place.jpg"))
+            jsonPath("$.data.content[0].thumbnailUrls[0]").value("https://example.com/place-1.jpg"))
+        .andExpect(
+            jsonPath("$.data.content[0].thumbnailUrls[1]").value("https://example.com/place-2.jpg"))
         .andExpect(jsonPath("$.data.content[0].region.sidoCode").value("41"))
         .andExpect(jsonPath("$.data.content[0].region.sidoName").value("경기도"))
         .andExpect(jsonPath("$.data.content[0].region.sigunguCode").value("111"))
@@ -1948,7 +1950,7 @@ class CourseControllerTest {
             10,
             CourseStatus.DRAFT,
             2L,
-            "https://example.com/images/place-1.jpg",
+            List.of("https://example.com/images/place-1.jpg"),
             new RegionSummaryResult("11", "서울특별시", "110", "종로구"),
             CourseTransport.WALKING,
             startAt,
@@ -1975,7 +1977,7 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.content[0].status").value("DRAFT"))
         .andExpect(jsonPath("$.data.content[0].version").value(2))
         .andExpect(
-            jsonPath("$.data.content[0].thumbnailUrl")
+            jsonPath("$.data.content[0].thumbnailUrls[0]")
                 .value("https://example.com/images/place-1.jpg"))
         .andExpect(jsonPath("$.data.content[0].region.sidoCode").value("11"))
         .andExpect(jsonPath("$.data.content[0].region.sigunguName").value("종로구"))

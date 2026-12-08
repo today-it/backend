@@ -152,20 +152,15 @@ public class CourseFacade implements MemberCourseQueryService {
           List.of(), coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
     }
 
-    List<Integer> firstPlaceIds =
+    List<Integer> allPlaceIds =
         courses.stream()
-            .map(
-                c ->
-                    c.getCoursePlaces().stream()
-                        .min(Comparator.comparingInt(CoursePlace::getOrder))
-                        .map(CoursePlace::getPlaceId)
-                        .orElse(null))
-            .filter(Objects::nonNull)
+            .flatMap(c -> c.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
             .distinct()
             .toList();
 
     Map<Integer, CoursePlaceItem> placeMap =
-        firstPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(firstPlaceIds);
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
 
     List<Integer> courseIds = courses.stream().map(Course::getCourseId).toList();
     List<Object[]> likeCountList = courseReactionQueryService.countLikes(courseIds);
@@ -206,16 +201,7 @@ public class CourseFacade implements MemberCourseQueryService {
               RegionSummaryResult regionSummary =
                   regionQueryService.getRegionSummary(courseRegionIds);
 
-              Integer firstPlaceId =
-                  course.getCoursePlaces().stream()
-                      .min(Comparator.comparingInt(CoursePlace::getOrder))
-                      .map(CoursePlace::getPlaceId)
-                      .orElse(null);
-
-              String thumbnailUrl = null;
-              if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
-                thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
-              }
+              List<String> thumbnailUrls = extractThumbnailUrls(course, placeMap);
 
               long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
 
@@ -230,7 +216,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getCourseId(),
                   course.getTitle(),
                   course.getCourseSummary(),
-                  thumbnailUrl,
+                  thumbnailUrls,
                   regionSummary,
                   themes,
                   durationMinutes,
@@ -707,7 +693,11 @@ public class CourseFacade implements MemberCourseQueryService {
                 course -> {
                   List<CoursePlaceDetailResult> places =
                       toCoursePlaceDetailResults(course.getCoursePlaces(), placeMap);
-                  String thumbnailUrl = places.isEmpty() ? null : places.get(0).imageUrl();
+                  List<String> thumbnailUrls =
+                      places.stream()
+                          .map(CoursePlaceDetailResult::imageUrl)
+                          .filter(url -> url != null && !url.isBlank())
+                          .toList();
                   List<Integer> regionIds =
                       course.getRegions().stream().map(RegionCourse::getRegionId).toList();
                   RegionSummaryResult regionSummary =
@@ -717,7 +707,7 @@ public class CourseFacade implements MemberCourseQueryService {
                       course.getCourseId(),
                       course.getStatus(),
                       course.getVersion(),
-                      thumbnailUrl,
+                      thumbnailUrls,
                       regionSummary,
                       course.getTransport(),
                       course.getStartAt(),
@@ -746,20 +736,15 @@ public class CourseFacade implements MemberCourseQueryService {
    * @return 내 코스 또는 스크랩 목록에서 사용할 카드 결과
    */
   private List<MyCourseCardResult> toMyCourseCardResults(List<Course> courses) {
-    List<Integer> firstPlaceIds =
+    List<Integer> allPlaceIds =
         courses.stream()
-            .map(
-                c ->
-                    c.getCoursePlaces().stream()
-                        .min(Comparator.comparingInt(CoursePlace::getOrder))
-                        .map(CoursePlace::getPlaceId)
-                        .orElse(null))
-            .filter(Objects::nonNull)
+            .flatMap(c -> c.getCoursePlaces().stream())
+            .map(CoursePlace::getPlaceId)
             .distinct()
             .toList();
 
     Map<Integer, CoursePlaceItem> placeMap =
-        firstPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(firstPlaceIds);
+        allPlaceIds.isEmpty() ? Map.of() : placeCourseQueryService.findPlacesByIds(allPlaceIds);
 
     List<Integer> courseIds = courses.stream().map(Course::getCourseId).toList();
     List<Object[]> likeCountList = courseReactionQueryService.countLikes(courseIds);
@@ -780,16 +765,7 @@ public class CourseFacade implements MemberCourseQueryService {
               String sidoName = regionSummary != null ? regionSummary.sidoName() : null;
               String sigunguName = regionSummary != null ? regionSummary.sigunguName() : null;
 
-              Integer firstPlaceId =
-                  course.getCoursePlaces().stream()
-                      .min(Comparator.comparingInt(CoursePlace::getOrder))
-                      .map(CoursePlace::getPlaceId)
-                      .orElse(null);
-
-              String thumbnailUrl = null;
-              if (firstPlaceId != null && placeMap.containsKey(firstPlaceId)) {
-                thumbnailUrl = placeMap.get(firstPlaceId).imageUrl();
-              }
+              List<String> thumbnailUrls = extractThumbnailUrls(course, placeMap);
 
               int placeCount = course.getCoursePlaces().size();
               long likeCount = likeCountMap.getOrDefault(course.getCourseId(), 0L);
@@ -799,7 +775,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getTitle(),
                   course.getStatus(),
                   course.getVisibility(),
-                  thumbnailUrl,
+                  thumbnailUrls,
                   placeCount,
                   sidoName,
                   sigunguName,
@@ -810,6 +786,16 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getCreatedAt(),
                   course.getUpdatedAt());
             })
+        .toList();
+  }
+
+  private List<String> extractThumbnailUrls(Course course, Map<Integer, CoursePlaceItem> placeMap) {
+    return course.getCoursePlaces().stream()
+        .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+        .map(cp -> placeMap.get(cp.getPlaceId()))
+        .filter(Objects::nonNull)
+        .map(CoursePlaceItem::imageUrl)
+        .filter(url -> url != null && !url.isBlank())
         .toList();
   }
 

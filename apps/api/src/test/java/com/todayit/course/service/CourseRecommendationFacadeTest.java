@@ -128,12 +128,14 @@ class CourseRecommendationFacadeTest {
   }
 
   @Test
-  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 첫 번째 장소 이미지를 대표 이미지로 설정한다")
+  @DisplayName("장소 지역, 테마(콘셉트), 이동수단 필터를 함께 적용하고 방문 순서대로 장소별 대표 이미지 목록을 설정한다")
   void filtersByPlaceRegionConceptAndTransportTogether() {
     // given
     when(members.getRecommendationProfile("member"))
         .thenReturn(new CourseRecommendationProfile(true, null, null));
     Course matching = course(1, "감성적");
+    matching.getCoursePlaces().add(CoursePlace.create(matching, 14, 3, 30));
+    matching.getCoursePlaces().add(CoursePlace.create(matching, 15, 2, 30));
     matching.getCoursePlaces().add(CoursePlace.create(matching, 12, 1, 30));
     Course other = course(2, "감성적");
     other.getCoursePlaces().add(CoursePlace.create(other, 13, 1, 30));
@@ -143,7 +145,11 @@ class CourseRecommendationFacadeTest {
             List.of(
                 new CoursePlaceRegion(12, "11", "110"), new CoursePlaceRegion(13, "41", "110")));
     when(places.findPlacesByIds(any()))
-        .thenReturn(Map.of(12, new CoursePlaceItem(12, "카페", "CAFE", null, null, null, "image")));
+        .thenReturn(
+            Map.of(
+                12, new CoursePlaceItem(12, "카페", "CAFE", null, null, null, "image-1"),
+                15, new CoursePlaceItem(15, "식당", "RESTAURANT", null, null, null, null),
+                14, new CoursePlaceItem(14, "공원", "NATURE_WALK", null, null, null, "image-3")));
 
     // when
     List<RecommendedCourseResult> results =
@@ -151,7 +157,7 @@ class CourseRecommendationFacadeTest {
 
     // then
     assertThat(results).extracting(RecommendedCourseResult::courseId).containsExactly(1);
-    assertThat(results.getFirst().thumbnailUrl()).isEqualTo("image");
+    assertThat(results.getFirst().thumbnailUrls()).containsExactly("image-1", "image-3");
   }
 
   @Test

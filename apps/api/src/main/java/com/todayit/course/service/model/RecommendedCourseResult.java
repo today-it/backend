@@ -11,7 +11,7 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param title 저장된 코스 제목
  * @param courseSummary 저장된 소개글
- * @param thumbnailUrl 첫 방문 장소의 대표 이미지, 없으면 null
+ * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
  * @param region 코스의 지역 요약
  * @param themes 저장된 콘셉트 이름
  * @param transport 이동수단
@@ -23,15 +23,16 @@ public record RecommendedCourseResult(
     int courseId,
     String title,
     String courseSummary,
-    String thumbnailUrl,
+    List<String> thumbnailUrls,
     RegionSummaryResult region,
     List<String> themes,
     CourseTransport transport,
     int placeCount,
     long likeCount,
     LocalDateTime updatedAt) {
-  /** 콘셉트를 방어적으로 복사합니다. */
+  /** 썸네일 이미지 목록과 콘셉트를 방어적으로 복사합니다. */
   public RecommendedCourseResult {
-    themes = List.copyOf(themes);
+    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
+    themes = themes == null ? List.of() : List.copyOf(themes);
   }
 }

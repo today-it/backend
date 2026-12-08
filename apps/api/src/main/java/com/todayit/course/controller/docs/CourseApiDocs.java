@@ -95,7 +95,7 @@ public interface CourseApiDocs {
                             "courseId": 1,
                             "title": "행궁동 로맨틱 산책 코스",
                             "courseSummary": "행궁동 일대를 여유롭게 산책하는 데이트 코스입니다.",
-                            "thumbnailUrl": "https://example.com/place.jpg",
+                            "thumbnailUrls": ["https://example.com/place-1.jpg", "https://example.com/place-2.jpg"],
                             "region": {
                               "sidoCode": "41",
                               "sidoName": "경기도",
@@ -1692,7 +1692,7 @@ public interface CourseApiDocs {
                                     "courseId": 10,
                                     "status": "DRAFT",
                                     "version": 2,
-                                    "thumbnailUrl": "https://example.com/images/place-1.jpg",
+                                    "thumbnailUrls": ["https://example.com/images/place-1.jpg"],
                                     "region": {
                                       "sidoCode": "11",
                                       "sidoName": "서울특별시",

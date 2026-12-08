@@ -112,6 +112,8 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "estimatedTotalMinutes", 180);
     ReflectionTestUtils.setField(course, "timeExpiresAt", LocalDateTime.now().plusHours(12));
     course.getRegions().add(RegionCourse.create(course, 7));
+    addPlace(course, 20, 3, 45);
+    addPlace(course, 15, 2, 30);
     addPlace(course, 10, 1, 60);
 
     List<RegionFilter> regionFilters = List.of(new RegionFilter("41", List.of("111")));
@@ -132,7 +134,7 @@ class CourseFacadeTest {
             eq(CourseTransport.WALKING),
             any(PageRequest.class)))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 15, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -143,7 +145,25 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "https://example.com/place.jpg")));
+                    "https://example.com/place-1.jpg"),
+                15,
+                new CoursePlaceItem(
+                    15,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    null),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 3",
+                    "NATURE_WALK",
+                    "주소 3",
+                    BigDecimal.valueOf(37.3),
+                    BigDecimal.valueOf(127.3),
+                    "https://example.com/place-3.jpg")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 15L}));
     when(regions.getRegionSummary(List.of(7)))
@@ -160,7 +180,8 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("행궁동 데이트 코스");
     assertThat(card.courseSummary()).isEqualTo("행궁동 감성 산책 코스");
-    assertThat(card.thumbnailUrl()).isEqualTo("https://example.com/place.jpg");
+    assertThat(card.thumbnailUrls())
+        .containsExactly("https://example.com/place-1.jpg", "https://example.com/place-3.jpg");
     assertThat(card.region().sidoName()).isEqualTo("경기도");
     assertThat(card.region().sigunguName()).isEqualTo("수원시 장안구");
     assertThat(card.themes()).containsExactly("로맨틱");
@@ -168,7 +189,7 @@ class CourseFacadeTest {
     assertThat(card.transport()).isEqualTo(CourseTransport.WALKING);
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
     assertThat(card.visibility()).isEqualTo(CourseVisibility.PUBLIC);
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.placeCount()).isEqualTo(3);
     assertThat(card.likeCount()).isEqualTo(15L);
   }
 
@@ -224,6 +245,7 @@ class CourseFacadeTest {
     // then
     assertThat(result.content()).hasSize(1);
     assertThat(result.content().getFirst().durationMinutes()).isNull();
+    assertThat(result.content().getFirst().thumbnailUrls()).isEmpty();
   }
 
   @Test
@@ -524,8 +546,7 @@ class CourseFacadeTest {
       Course course, int placeId, Integer targetOrder, Integer stayMinute) {
     int maxOrder =
         course.getCoursePlaces().stream().mapToInt(CoursePlace::getOrder).max().orElse(0);
-    int assignedOrder =
-        (targetOrder == null || targetOrder > maxOrder) ? maxOrder + 1 : Math.max(1, targetOrder);
+    int assignedOrder = targetOrder == null ? maxOrder + 1 : Math.max(1, targetOrder);
     CoursePlace cp = CoursePlace.create(course, placeId, assignedOrder, stayMinute);
     course.getCoursePlaces().add(cp);
     return cp;
@@ -592,11 +613,12 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseId", 1);
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    addPlace(course, 20, 2, 40);
     addPlace(course, 10, 1, 30);
 
     when(courseQueryService.findScrappedCourses("member-1", 0, 20, CourseScrapSort.LATEST))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -607,7 +629,16 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "http://image.jpg")));
+                    "http://image-1.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    "http://image-2.jpg")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 7L}));
     when(regions.getRegionSummary(List.of()))
@@ -624,8 +655,8 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("스크랩한 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrl()).isEqualTo("http://image.jpg");
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.thumbnailUrls()).containsExactly("http://image-1.jpg", "http://image-2.jpg");
+    assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
     assertThat(card.sigunguName()).isEqualTo("종로구");
@@ -647,11 +678,12 @@ class CourseFacadeTest {
     ReflectionTestUtils.setField(course, "courseId", 1);
     ReflectionTestUtils.setField(course, "status", CourseStatus.ACTIVE);
     ReflectionTestUtils.setField(course, "visibility", CourseVisibility.PUBLIC);
+    addPlace(course, 20, 2, 40);
     addPlace(course, 10, 1, 30);
 
     when(courseQueryService.findMyCourses(eq("member-1"), any(PageRequest.class)))
         .thenReturn(new PageImpl<>(List.of(course), PageRequest.of(0, 20), 1));
-    when(placeCourseQueryService.findPlacesByIds(List.of(10)))
+    when(placeCourseQueryService.findPlacesByIds(List.of(20, 10)))
         .thenReturn(
             Map.of(
                 10,
@@ -662,7 +694,16 @@ class CourseFacadeTest {
                     "주소 1",
                     BigDecimal.valueOf(37.1),
                     BigDecimal.valueOf(127.1),
-                    "http://image.jpg")));
+                    "http://image-1.jpg"),
+                20,
+                new CoursePlaceItem(
+                    20,
+                    "장소 2",
+                    "RESTAURANT",
+                    "주소 2",
+                    BigDecimal.valueOf(37.2),
+                    BigDecimal.valueOf(127.2),
+                    "   ")));
     when(courseReactionQueryService.countLikes(List.of(1)))
         .thenReturn(List.<Object[]>of(new Object[] {1, 7L}));
     when(regions.getRegionSummary(List.of()))
@@ -679,8 +720,8 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(1);
     assertThat(card.title()).isEqualTo("내 코스");
     assertThat(card.status()).isEqualTo(CourseStatus.ACTIVE);
-    assertThat(card.thumbnailUrl()).isEqualTo("http://image.jpg");
-    assertThat(card.placeCount()).isEqualTo(1);
+    assertThat(card.thumbnailUrls()).containsExactly("http://image-1.jpg");
+    assertThat(card.placeCount()).isEqualTo(2);
     assertThat(card.likeCount()).isEqualTo(7L);
     assertThat(card.sidoName()).isEqualTo("서울특별시");
     assertThat(card.sigunguName()).isEqualTo("종로구");
@@ -823,7 +864,8 @@ class CourseFacadeTest {
     assertThat(card.courseId()).isEqualTo(10);
     assertThat(card.status()).isEqualTo(CourseStatus.DRAFT);
     assertThat(card.version()).isEqualTo(1L);
-    assertThat(card.thumbnailUrl()).isEqualTo("https://example.com/first.jpg");
+    assertThat(card.thumbnailUrls())
+        .containsExactly("https://example.com/first.jpg", "https://example.com/second.jpg");
     assertThat(card.transport()).isNull();
     assertThat(card.startAt()).isNull();
     assertThat(card.endAt()).isNull();

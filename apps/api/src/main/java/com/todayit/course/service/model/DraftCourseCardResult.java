@@ -12,7 +12,7 @@ import java.util.List;
  * @param courseId 코스 식별자
  * @param status 코스 상태 (DRAFT)
  * @param version 저장된 초안 버전
- * @param thumbnailUrl 대표 썸네일 이미지 URL, 없으면 null
+ * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록, 없으면 빈 목록
  * @param region 코스 지역 요약 정보, 없으면 null
  * @param transport 저장된 이동수단, 미입력 시 null
  * @param startAt 방문 시작 일시, 미입력 시 null
@@ -26,7 +26,7 @@ public record DraftCourseCardResult(
     int courseId,
     CourseStatus status,
     long version,
-    String thumbnailUrl,
+    List<String> thumbnailUrls,
     RegionSummaryResult region,
     CourseTransport transport,
     LocalDateTime startAt,
@@ -37,12 +37,12 @@ public record DraftCourseCardResult(
     LocalDateTime updatedAt) {
 
   /**
-   * 장소 목록을 방어적으로 복사합니다.
+   * 썸네일 이미지 목록과 장소 목록을 방어적으로 복사합니다.
    *
    * @param courseId 코스 식별자
    * @param status 코스 상태
    * @param version 저장된 초안 버전
-   * @param thumbnailUrl 대표 썸네일 이미지 URL
+   * @param thumbnailUrls 방문 순서대로 정렬된 장소별 대표 이미지 URL 목록
    * @param region 코스 지역 요약 정보
    * @param transport 저장된 이동수단
    * @param startAt 방문 시작 일시
@@ -53,6 +53,7 @@ public record DraftCourseCardResult(
    * @param updatedAt 최근 임시저장 일시
    */
   public DraftCourseCardResult {
+    thumbnailUrls = thumbnailUrls == null ? List.of() : List.copyOf(thumbnailUrls);
     places = places == null ? List.of() : List.copyOf(places);
   }
 }

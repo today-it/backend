@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -221,16 +222,19 @@ public class CourseRecommendationFacade {
    */
   private RecommendedCourseResult toCard(
       Course course, Map<Integer, CoursePlaceItem> details, Map<Integer, Long> likeCounts) {
-    CoursePlaceItem first =
+    List<String> thumbnailUrls =
         course.getCoursePlaces().stream()
-            .min(Comparator.comparingInt(CoursePlace::getOrder))
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
             .map(p -> details.get(p.getPlaceId()))
-            .orElse(null);
+            .filter(Objects::nonNull)
+            .map(CoursePlaceItem::imageUrl)
+            .filter(url -> url != null && !url.isBlank())
+            .toList();
     return new RecommendedCourseResult(
         course.getCourseId(),
         course.getTitle(),
         course.getCourseSummary(),
-        first == null ? null : first.imageUrl(),
+        thumbnailUrls,
         regionQueryService.getRegionSummary(
             course.getRegions().stream().map(r -> r.getRegionId()).toList()),
         themeNames(course).stream().sorted().toList(),
