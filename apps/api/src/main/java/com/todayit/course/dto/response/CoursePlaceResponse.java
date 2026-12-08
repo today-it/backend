@@ -33,7 +33,31 @@ public record CoursePlaceResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String name,
     @Schema(
-            description = "장소 카테고리입니다.",
+            description =
+                """
+                장소 카테고리 코드입니다.
+
+                - `RESTAURANT`: 음식점
+                - `CAFE_DESSERT`: 카페·디저트
+                - `EXHIBITION_MUSEUM`: 전시·박물관
+                - `PERFORMANCE`: 공연
+                - `EXPERIENCE`: 체험
+                - `PLAY_LEISURE`: 놀이·레저
+                - `NATURE_WALK`: 자연·산책
+                - `SHOPPING`: 쇼핑
+                - `LANDMARK_VIEW`: 명소·전망
+                """,
+            allowableValues = {
+              "RESTAURANT",
+              "CAFE_DESSERT",
+              "EXHIBITION_MUSEUM",
+              "PERFORMANCE",
+              "EXPERIENCE",
+              "PLAY_LEISURE",
+              "NATURE_WALK",
+              "SHOPPING",
+              "LANDMARK_VIEW"
+            },
             example = "CAFE_DESSERT",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String category,
