@@ -630,6 +630,7 @@ public interface MemberApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "내 코스 조회 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -709,6 +710,7 @@ public interface MemberApiDocs {
     @ApiResponse(
         responseCode = "200",
         description = "스크랩 코스 조회 성공",
+        useReturnTypeSchema = true,
         content =
             @Content(
                 mediaType = MediaType.APPLICATION_JSON_VALUE,

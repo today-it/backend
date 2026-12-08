@@ -18,10 +18,10 @@ import java.math.BigDecimal;
  * @param order 방문 순서 (1부터 시작)
  * @param stayMinutes 예상 체류 시간(분), 미입력 시 null
  */
-@Schema(description = "코스에 포함된 장소 정보")
+@Schema(description = "코스에 포함된 방문 장소 상세 정보입니다.")
 public record CoursePlaceResponse(
     @Schema(
-            description = "코스 장소 식별자입니다.",
+            description = "코스 내 방문 항목 식별자입니다.",
             example = "1",
             requiredMode = Schema.RequiredMode.REQUIRED)
         int coursePlaceId,
@@ -62,31 +62,51 @@ public record CoursePlaceResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String category,
     @Schema(
-            description = "장소 주소입니다.",
+            description = "장소 도로명 또는 지번 주소입니다.",
             example = "서울특별시 종로구 북촌로 5길",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String address,
     @Schema(
-            description = "장소의 위도입니다.",
+            description = "장소의 위도(WGS84)입니다.",
             example = "37.58123400",
             requiredMode = Schema.RequiredMode.REQUIRED)
         BigDecimal latitude,
     @Schema(
-            description = "장소의 경도입니다.",
+            description = "장소의 경도(WGS84)입니다.",
             example = "126.98123400",
             requiredMode = Schema.RequiredMode.REQUIRED)
         BigDecimal longitude,
     @Schema(
-            description = "장소 대표 이미지 URL입니다. 등록된 이미지가 없으면 null을 반환합니다.",
+            description =
+                """
+                장소 대표 이미지 URL입니다.
+
+                - 등록된 대표 이미지가 없으면 `null`을 반환합니다.
+                """,
             example = "https://example.com/images/place-1.jpg",
-            nullable = true)
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         String imageUrl,
     @Schema(
-            description = "방문 순서입니다. 1부터 시작합니다.",
+            description =
+                """
+                코스 내 방문 순서입니다.
+
+                - `1`부터 시작하는 연속된 정수입니다.
+                """,
             example = "1",
             requiredMode = Schema.RequiredMode.REQUIRED)
         int order,
-    @Schema(description = "예상 체류 시간(분)입니다. 미입력 시 null을 반환합니다.", example = "60", nullable = true)
+    @Schema(
+            description =
+                """
+                예상 체류 시간(분)입니다.
+
+                - 분 단위 정수이며, 미입력 시 `null`을 반환합니다.
+                """,
+            example = "60",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.REQUIRED)
         Integer stayMinutes) {
 
   /**

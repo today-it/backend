@@ -12,10 +12,15 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param category 장소 카테고리 코드
  * @param imageUrl 장소 대표 이미지 URL, 없으면 null
  */
-@Schema(description = "코스 카드 내 방문 장소 요약 정보")
+@Schema(description = "코스 카드 내 방문 장소 요약 정보입니다.")
 public record CourseCardPlaceResponse(
     @Schema(
-            description = "방문 순서입니다. 1부터 시작합니다.",
+            description =
+                """
+                코스 내 방문 순서입니다.
+
+                - `1`부터 시작하는 연속된 정수입니다.
+                """,
             example = "1",
             requiredMode = Schema.RequiredMode.REQUIRED)
         int order,
@@ -56,7 +61,12 @@ public record CourseCardPlaceResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String category,
     @Schema(
-            description = "장소 대표 이미지 URL입니다. 등록된 이미지가 없으면 null입니다.",
+            description =
+                """
+                장소 대표 이미지 URL입니다.
+
+                - 등록된 대표 이미지가 없으면 `null`을 반환합니다.
+                """,
             example = "https://example.com/place-1.jpg",
             nullable = true,
             requiredMode = Schema.RequiredMode.REQUIRED)
