@@ -189,11 +189,16 @@ public interface CourseApiDocs {
    * @param request 코스 생성 요청 본문
    * @param authentication 인증된 회원 정보
    * @return 생성된 코스 식별자
+   * @deprecated 코스 임시저장({@code POST /api/v1/courses/drafts})으로 대체되었습니다.
    */
+  @Deprecated
   @Operation(
       summary = "코스 생성",
+      deprecated = true,
       description =
           """
+          > **Deprecated**: 코스 임시저장(`POST /api/v1/courses/drafts`)으로 대체되었습니다.
+
           코스명, 콘셉트, 방문 시간, 이동수단을 입력받아 새로운 코스를 임시저장(`DRAFT`) 상태로 생성합니다.
 
           - `title`: 앞뒤 공백 제거 후 1~100자로 입력합니다.
@@ -1812,7 +1817,7 @@ public interface CourseApiDocs {
 
           - 최초 저장 시 `courseId`를 생략하고 첫 방문을 포함한 `places`를 전달하면 새 `DRAFT`를 생성합니다 (`201 Created`, `version = 1`).
           - 기존 `DRAFT` 갱신 시 발급받은 `courseId`를 전달하며, 변경 내용을 반영하고 `version`을 1 증가시킵니다 (`200 OK`).
-          - 병합 규칙: 생략한 필드는 기존 값을 유지하고, 허용된 `null`(`transport`, `conditions` 등)은 초기화합니다.
+          - 병합 규칙: 생략한 필드는 기존 값을 유지하고, 허용된 `null`(`transport`)은 초기화합니다.
           - `places`는 전달 시 전체 방문 목록을 교체하며(기존 `coursePlaceId` 유지, 새 방문은 서버가 발급), 생략 시 유지, `[]`는 전체 삭제, `null`은 오류입니다.
           - 새 방문의 `stayMinutes` 생략 시 기본 30분이 적용되며, 입력 시 1~600분 정수만 허용합니다. 같은 장소는 최대 2회까지 추가할 수 있습니다.
           - AI 생성 필드(`title`, `themes`, `courseSummary`, `beforeVisit`)와 확정 전 `visibility`는 전달할 수 없습니다.
@@ -1899,24 +1904,6 @@ public interface CourseApiDocs {
                       value =
                           """
                           {"success":false,"code":"INVALID_COURSE_ID","message":"코스 식별자는 1 이상이어야 합니다."}
-                          """),
-                  @ExampleObject(
-                      name = "지역 코드 오류",
-                      value =
-                          """
-                          {"success":false,"code":"INVALID_COURSE_REGION","message":"시도 코드는 2자리, 시군구 코드는 3자리이어야 합니다."}
-                          """),
-                  @ExampleObject(
-                      name = "시작 시각 누락",
-                      value =
-                          """
-                          {"success":false,"code":"COURSE_START_AT_REQUIRED","message":"시작 시각은 필수입니다."}
-                          """),
-                  @ExampleObject(
-                      name = "종료 시각 또는 소요 시간 오류",
-                      value =
-                          """
-                          {"success":false,"code":"INVALID_COURSE_END_AT","message":"종료 시각은 시작 시각 이후이어야 합니다."}
                           """),
                   @ExampleObject(
                       name = "방문 목록 오류",
@@ -2134,6 +2121,7 @@ public interface CourseApiDocs {
           - `transport`는 저장된 `DRAFT`의 이동수단(`CAR`, `WALKING`, `PUBLIC_TRANSPORT`)과 일치해야 합니다.
           - `visibility`는 확정 후 적용할 공개 범위(`PUBLIC`, `PRIVATE`)입니다.
           - `title`, `themes`, `courseSummary`, `beforeVisit`은 요청으로 받지 않으며 서버(AI 생성기 연동 인터페이스)에서 생성·검증·저장합니다.
+          - 코스 지역은 첫 번째 방문 장소의 지역 정보로 자동 등록됩니다.
           - 방문 날짜나 체류시간 미입력은 확정 차단 조건이 아닙니다.
           - 생성·검증·저장 중 오류가 발생하면 트랜잭션을 롤백하여 기존 `DRAFT` 상태를 유지합니다.
           """,

@@ -355,11 +355,9 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       @Param("updatedAt") LocalDateTime updatedAt);
 
   /**
-   * 임시저장 코스의 일정, 이동수단, 편집 버전, 예상시간 스냅샷 및 수정 시각을 갱신합니다.
+   * 임시저장 코스의 이동수단, 편집 버전, 예상시간 스냅샷 및 수정 시각을 갱신합니다.
    *
    * @param courseId 코스 식별자
-   * @param startAt 방문 시작 일시, 미입력 시 null
-   * @param endAt 방문 종료 일시, 미입력 시 null
    * @param transport 이동수단, 미입력 시 null
    * @param version 갱신할 편집 버전
    * @param totalTravelMinutes 저장할 이동시간 합계(분), 무효화 시 null
@@ -374,9 +372,7 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
   @Query(
       """
       update Course c
-      set c.startAt = :startAt,
-          c.endAt = :endAt,
-          c.transport = :transport,
+      set c.transport = :transport,
           c.version = :version,
           c.totalTravelMinutes = :totalTravelMinutes,
           c.estimatedTotalMinutes = :estimatedTotalMinutes,
@@ -388,8 +384,6 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
       """)
   int updateDraft(
       @Param("courseId") int courseId,
-      @Param("startAt") LocalDateTime startAt,
-      @Param("endAt") LocalDateTime endAt,
       @Param("transport") CourseTransport transport,
       @Param("version") long version,
       @Param("totalTravelMinutes") Integer totalTravelMinutes,

@@ -563,11 +563,11 @@ class CourseCreationRepositoryTest {
   }
 
   @Test
-  @DisplayName("임시저장 코스의 버전과 일정 및 이동수단을 updateDraft로 갱신하고 영속화한다")
+  @DisplayName("임시저장 코스의 버전과 이동수단을 updateDraft로 갱신하고 영속화한다")
   void updatesDraftVersionAndFieldsViaUpdateDraft() {
     // given
     LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft = Course.createDraftForSave("member-1", null, null, null, createdAt);
+    Course draft = Course.createDraftForSave("member-1", null, createdAt);
     draft.getCoursePlaces().add(CoursePlace.create(draft, 12, 1, 30));
     draft.getCoursePlaces().add(CoursePlace.create(draft, 34, 2, 45));
     Course saved = courses.saveAndFlush(draft);
@@ -576,8 +576,6 @@ class CourseCreationRepositoryTest {
     int secondCoursePlaceId = saved.getCoursePlaces().get(1).getCoursePlaceId();
     entities.clear();
 
-    LocalDateTime startAt = LocalDateTime.of(2026, 12, 2, 11, 0);
-    LocalDateTime endAt = LocalDateTime.of(2026, 12, 2, 15, 0);
     LocalDateTime updatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
 
     // when
@@ -596,25 +594,15 @@ class CourseCreationRepositoryTest {
         .setOrder(2);
     courses.saveAndFlush(locked);
     courses.updateDraft(
-        courseId,
-        startAt,
-        endAt,
-        CourseTransport.WALKING,
-        2L,
-        null,
-        null,
-        null,
-        null,
-        null,
-        updatedAt);
+        courseId, CourseTransport.WALKING, 2L, null, null, null, null, null, updatedAt);
     entities.clear();
 
     // then
     Course reloaded = courses.findByIdWithPlaces(courseId).orElseThrow();
     assertThat(reloaded.getVersion()).isEqualTo(2L);
     assertThat(reloaded.getTransport()).isEqualTo(CourseTransport.WALKING);
-    assertThat(reloaded.getStartAt()).isEqualTo(startAt);
-    assertThat(reloaded.getEndAt()).isEqualTo(endAt);
+    assertThat(reloaded.getStartAt()).isNull();
+    assertThat(reloaded.getEndAt()).isNull();
     assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
     assertThat(reloaded.getCoursePlaces())
         .extracting(CoursePlace::getCoursePlaceId, CoursePlace::getOrder)
@@ -626,8 +614,7 @@ class CourseCreationRepositoryTest {
   void persistsTimeEstimateSnapshotWithoutChangingVersion() {
     // given
     LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course draft = Course.createDraftForSave("member-1", CourseTransport.WALKING, createdAt);
     Course saved = courses.saveAndFlush(draft);
     int courseId = saved.getCourseId();
     entities.clear();
@@ -669,8 +656,7 @@ class CourseCreationRepositoryTest {
   void confirmsCourseAndPersistsGeneratedFields() {
     // given
     LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course draft = Course.createDraftForSave("member-1", CourseTransport.WALKING, createdAt);
     Course saved = courses.saveAndFlush(draft);
     int courseId = saved.getCourseId();
     entities.clear();
@@ -704,8 +690,7 @@ class CourseCreationRepositoryTest {
   void persistsTimeEstimateInvalidationAndVersionIncrement() {
     // given
     LocalDateTime createdAt = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course course =
-        Course.createDraftForSave("member-1", CourseTransport.WALKING, null, null, createdAt);
+    Course course = Course.createDraftForSave("member-1", CourseTransport.WALKING, createdAt);
     course = courses.saveAndFlush(course);
     int courseId = course.getCourseId();
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);

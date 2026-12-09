@@ -2150,8 +2150,6 @@ class CourseControllerTest {
     SaveCourseDraftCommand expected =
         new SaveCourseDraftCommand(
             null,
-            false,
-            null,
             true,
             List.of(new SaveCourseDraftPlaceCommand(12, null, 1, false, null)),
             false,
@@ -2201,14 +2199,13 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.transport").value("WALKING"))
         .andExpect(jsonPath("$.data.places[0].coursePlaceId").value(501));
     SaveCourseDraftCommand expected =
-        new SaveCourseDraftCommand(
-            101, false, null, false, null, true, CourseTransport.WALKING, null);
+        new SaveCourseDraftCommand(101, false, null, true, CourseTransport.WALKING, null);
     verify(courseFacade).saveDraft("member-1", expected);
   }
 
   @Test
-  @DisplayName("기존 임시저장 갱신 시 places 빈 배열과 conditions null을 전달하면 초기화 명령으로 전달한다")
-  void updatesExistingDraftWithEmptyPlacesAndNullConditions() throws Exception {
+  @DisplayName("기존 임시저장 갱신 시 places 빈 배열과 transport null을 전달하면 초기화 명령으로 전달한다")
+  void updatesExistingDraftWithEmptyPlacesAndNullTransport() throws Exception {
     // given
     LocalDateTime savedAt = LocalDateTime.of(2026, 11, 15, 10, 10);
     SaveCourseDraftResult draftResult =
@@ -2219,7 +2216,6 @@ class CourseControllerTest {
         """
         {
           "courseId": 101,
-          "conditions": null,
           "places": [],
           "transport": null
         }
@@ -2239,7 +2235,7 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.places").isEmpty())
         .andExpect(jsonPath("$.data.transport").isEmpty());
     SaveCourseDraftCommand expected =
-        new SaveCourseDraftCommand(101, true, null, true, List.of(), true, null, null);
+        new SaveCourseDraftCommand(101, true, List.of(), true, null, null);
     verify(courseFacade).saveDraft("member-1", expected);
   }
 
@@ -2495,8 +2491,6 @@ class CourseControllerTest {
     SaveCourseDraftCommand expected =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             false,
             null,
             false,

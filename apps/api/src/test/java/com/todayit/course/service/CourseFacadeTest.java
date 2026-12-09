@@ -912,8 +912,6 @@ class CourseFacadeTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             true,
             List.of(
                 new SaveCourseDraftPlaceCommand(12, 501, 1, true, 45),
@@ -959,8 +957,6 @@ class CourseFacadeTest {
     // given
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
-            null,
-            false,
             null,
             true,
             List.of(new SaveCourseDraftPlaceCommand(999, null, 1, false, null)),
@@ -1162,6 +1158,7 @@ class CourseFacadeTest {
     when(courses.prepareConfirmation("member-1", command)).thenReturn(preparation);
     when(placeCourseQueryService.findPlacesByIds(List.of(10, 20)))
         .thenReturn(Map.of(10, firstPlace, 20, secondPlace));
+    when(placeCourseQueryService.findRegionIdsByPlaceId(10)).thenReturn(List.of(100));
     CourseSummaryGenerationInput expectedInput =
         new CourseSummaryGenerationInput(
             101,
@@ -1171,7 +1168,8 @@ class CourseFacadeTest {
                 new CourseSummaryVisitInput(502, 20, "서울숲", "PARK", "서울 성동구", 2, 90)),
             List.of("로맨틱", "감성적"));
     when(courseSummaryGenerator.generate(expectedInput)).thenReturn(generated);
-    when(courses.completeConfirmation("member-1", command, generated)).thenReturn(expected);
+    when(courses.completeConfirmation("member-1", command, generated, List.of(100)))
+        .thenReturn(expected);
 
     // when
     ConfirmCourseResult result = facade.confirmCourse("member-1", command);
@@ -1180,8 +1178,9 @@ class CourseFacadeTest {
     assertThat(result).isEqualTo(expected);
     verify(courses).prepareConfirmation("member-1", command);
     verify(placeCourseQueryService).findPlacesByIds(List.of(10, 20));
+    verify(placeCourseQueryService).findRegionIdsByPlaceId(10);
     verify(courseSummaryGenerator).generate(expectedInput);
-    verify(courses).completeConfirmation("member-1", command, generated);
+    verify(courses).completeConfirmation("member-1", command, generated, List.of(100));
   }
 
   @Test
@@ -1215,7 +1214,7 @@ class CourseFacadeTest {
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
-    verify(courses, never()).completeConfirmation(any(), any(), any());
+    verify(courses, never()).completeConfirmation(any(), any(), any(), any());
   }
 
   @Test
@@ -1246,6 +1245,6 @@ class CourseFacadeTest {
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.PLACE_NOT_FOUND);
     verifyNoInteractions(courseSummaryGenerator);
-    verify(courses, never()).completeConfirmation(any(), any(), any());
+    verify(courses, never()).completeConfirmation(any(), any(), any(), any());
   }
 }

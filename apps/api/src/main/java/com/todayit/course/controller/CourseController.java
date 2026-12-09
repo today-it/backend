@@ -130,7 +130,9 @@ public class CourseController implements CourseApiDocs {
    * @param request 코스 생성 요청 본문
    * @param authentication 인증된 회원 정보
    * @return 생성된 코스 식별자
+   * @deprecated 코스 임시저장({@code POST /api/v1/courses/drafts})으로 대체되었습니다.
    */
+  @Deprecated
   @Override
   @PostMapping
   public ResponseEntity<CommonResponse<CreateCourseResponse>> createCourse(

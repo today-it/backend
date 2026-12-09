@@ -17,6 +17,7 @@ import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.entity.CourseVisibility;
+import com.todayit.course.entity.RegionCourse;
 import com.todayit.course.entity.Theme;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
@@ -27,7 +28,6 @@ import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
-import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
 import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
@@ -1639,8 +1639,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             null,
-            false,
-            null,
             true,
             List.of(new SaveCourseDraftPlaceCommand(12, null, 1, false, null)),
             false,
@@ -1677,7 +1675,7 @@ class CourseCommandServiceTest {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.CAR, baseTime, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.CAR, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, null);
     ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
@@ -1686,8 +1684,7 @@ class CourseCommandServiceTest {
         .thenReturn(Optional.of(existingCourse));
 
     SaveCourseDraftCommand command =
-        new SaveCourseDraftCommand(
-            101, false, null, false, null, true, CourseTransport.WALKING, null);
+        new SaveCourseDraftCommand(101, false, null, true, CourseTransport.WALKING, null);
 
     // when
     SaveCourseDraftResult result = service.saveDraft("owner-member", command);
@@ -1702,8 +1699,6 @@ class CourseCommandServiceTest {
     verify(courses)
         .updateDraft(
             eq(101),
-            eq(baseTime),
-            eq(null),
             eq(CourseTransport.WALKING),
             eq(2L),
             eq(null),
@@ -1719,7 +1714,7 @@ class CourseCommandServiceTest {
   void rejectsForeignCoursePlaceIdOnDraftUpdate() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course existingCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    Course existingCourse = Course.createDraftForSave("owner-member", null, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, 30);
     ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
@@ -1730,8 +1725,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             true,
             List.of(new SaveCourseDraftPlaceCommand(12, 999, 1, true, 30)),
             false,
@@ -1745,18 +1738,7 @@ class CourseCommandServiceTest {
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.INVALID_COURSE_PLACE_ID);
     verify(courses, never())
-        .updateDraft(
-            eq(101),
-            any(),
-            any(),
-            any(),
-            any(Long.class),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any());
+        .updateDraft(eq(101), any(), any(Long.class), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -1764,7 +1746,7 @@ class CourseCommandServiceTest {
   void rejectsPlaceReplacementOnExistingCoursePlaceId() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course existingCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    Course existingCourse = Course.createDraftForSave("owner-member", null, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     CoursePlace existingPlace = CoursePlace.create(existingCourse, 12, 1, 30);
     ReflectionTestUtils.setField(existingPlace, "coursePlaceId", 501);
@@ -1775,8 +1757,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             true,
             List.of(new SaveCourseDraftPlaceCommand(99, 501, 1, true, 30)),
             false,
@@ -1796,14 +1776,14 @@ class CourseCommandServiceTest {
   void rejectsDraftUpdateForActiveCourse() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course activeCourse = Course.createDraftForSave("owner-member", null, null, null, baseTime);
+    Course activeCourse = Course.createDraftForSave("owner-member", null, baseTime);
     ReflectionTestUtils.setField(activeCourse, "courseId", 101);
     ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
         .thenReturn(Optional.of(activeCourse));
 
     SaveCourseDraftCommand command =
-        new SaveCourseDraftCommand(101, false, null, false, null, true, CourseTransport.CAR, null);
+        new SaveCourseDraftCommand(101, false, null, true, CourseTransport.CAR, null);
 
     // when
     CourseException exception =
@@ -1814,27 +1794,17 @@ class CourseCommandServiceTest {
   }
 
   @Test
-  @DisplayName("기존 DRAFT 갱신 시 conditions에 null 필드를 보내면 해당 조건을 초기화한다")
-  void clearsConditionsWhenExplicitlyNullOnDraftUpdate() {
+  @DisplayName("기존 DRAFT 갱신 시 transport에 null을 보내면 이동수단을 초기화한다")
+  void clearsTransportWhenExplicitlyNullOnDraftUpdate() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     Course existingCourse =
-        Course.createDraftForSave(
-            "owner-member", CourseTransport.CAR, baseTime, baseTime.plusHours(2), baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.CAR, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
         .thenReturn(Optional.of(existingCourse));
 
-    SaveCourseDraftCommand command =
-        new SaveCourseDraftCommand(
-            101,
-            true,
-            new SaveCourseDraftConditionsCommand(true, null, true, null, true, null, false, null),
-            false,
-            null,
-            true,
-            null,
-            null);
+    SaveCourseDraftCommand command = new SaveCourseDraftCommand(101, false, null, true, null, null);
 
     // when
     SaveCourseDraftResult result = service.saveDraft("owner-member", command);
@@ -1845,8 +1815,6 @@ class CourseCommandServiceTest {
     verify(courses)
         .updateDraft(
             eq(101),
-            eq(null),
-            eq(null),
             eq(null),
             eq(2L),
             eq(null),
@@ -1864,7 +1832,7 @@ class CourseCommandServiceTest {
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     ReflectionTestUtils.setField(existingCourse, "version", 2L);
     CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
@@ -1879,8 +1847,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             false,
             null,
             false,
@@ -1911,7 +1877,7 @@ class CourseCommandServiceTest {
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     ReflectionTestUtils.setField(existingCourse, "version", 3L);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
@@ -1920,8 +1886,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             false,
             null,
             false,
@@ -1944,7 +1908,7 @@ class CourseCommandServiceTest {
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
     ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
@@ -1958,8 +1922,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             false,
             null,
             false,
@@ -1988,7 +1950,7 @@ class CourseCommandServiceTest {
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     CoursePlace firstPlace = CoursePlace.create(existingCourse, 12, 1, 30);
     ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
@@ -1999,8 +1961,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             false,
             null,
             false,
@@ -2025,7 +1985,7 @@ class CourseCommandServiceTest {
     LocalDateTime calculatedAt = LocalDateTime.of(2026, 12, 1, 10, 5);
     LocalDateTime expiresAt = calculatedAt.plusHours(24);
     Course existingCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(existingCourse, "courseId", 101);
     ReflectionTestUtils.setField(existingCourse, "version", 2L);
     ReflectionTestUtils.setField(existingCourse, "totalTravelMinutes", 20);
@@ -2045,8 +2005,6 @@ class CourseCommandServiceTest {
     SaveCourseDraftCommand command =
         new SaveCourseDraftCommand(
             101,
-            false,
-            null,
             true,
             List.of(
                 new SaveCourseDraftPlaceCommand(12, 501, 1, true, 45),
@@ -2063,8 +2021,6 @@ class CourseCommandServiceTest {
     verify(courses)
         .updateDraft(
             eq(101),
-            eq(null),
-            eq(null),
             eq(CourseTransport.WALKING),
             eq(3L),
             eq(20),
@@ -2080,8 +2036,7 @@ class CourseCommandServiceTest {
   void preparesConfirmationWhenDraftOrderAndTransportMatch() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     CoursePlace secondPlace = CoursePlace.create(draft, 20, 2, null);
     ReflectionTestUtils.setField(secondPlace, "coursePlaceId", 502);
@@ -2120,7 +2075,7 @@ class CourseCommandServiceTest {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
     Course activeCourse =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+        Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(activeCourse, "courseId", 101);
     ReflectionTestUtils.setField(activeCourse, "status", CourseStatus.ACTIVE);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member"))
@@ -2144,8 +2099,7 @@ class CourseCommandServiceTest {
   void rejectsConfirmWhenTransportMismatchesDraft() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.CAR, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.CAR, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
 
@@ -2167,8 +2121,7 @@ class CourseCommandServiceTest {
   void rejectsConfirmWhenCoursePlaceIdsOrderMismatchesDraft() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     CoursePlace firstPlace = CoursePlace.create(draft, 10, 1, 30);
     ReflectionTestUtils.setField(firstPlace, "coursePlaceId", 501);
@@ -2196,8 +2149,7 @@ class CourseCommandServiceTest {
   void rejectsConfirmWhenDraftContainsMoreThanTwoDuplicatePlaces() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     for (int index = 1; index <= 3; index++) {
       CoursePlace place = CoursePlace.create(draft, 10, index, 30);
@@ -2220,12 +2172,11 @@ class CourseCommandServiceTest {
   }
 
   @Test
-  @DisplayName("생성 결과를 검증한 뒤 콘셉트를 교체하고 ACTIVE 상태와 공개 범위를 확정 저장한다")
+  @DisplayName("생성 결과를 검증한 뒤 콘셉트와 첫 번째 장소 지역을 교체하고 ACTIVE 상태와 공개 범위를 확정 저장한다")
   void completesConfirmationAndPersistsActiveCourse() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     Theme romantic = mock(Theme.class);
     when(romantic.getName()).thenReturn("로맨틱");
@@ -2241,7 +2192,8 @@ class CourseCommandServiceTest {
             "  성수 카페 외 1곳 코스  ", List.of("로맨틱"), "  성수 카페 -> 서울숲 코스입니다.  ", List.of("  예약 확인  "));
 
     // when
-    ConfirmCourseResult result = service.completeConfirmation("owner-member", command, generated);
+    ConfirmCourseResult result =
+        service.completeConfirmation("owner-member", command, generated, List.of(10));
 
     // then
     assertThat(result.courseId()).isEqualTo(101);
@@ -2253,6 +2205,7 @@ class CourseCommandServiceTest {
     assertThat(result.beforeVisit()).containsExactly("예약 확인");
     assertThat(result.confirmedAt()).isNotNull();
     assertThat(draft.getThemes()).hasSize(1);
+    assertThat(draft.getRegions()).extracting(RegionCourse::getRegionId).containsExactly(10);
     verify(courses)
         .confirmCourse(
             eq(101),
@@ -2278,7 +2231,7 @@ class CourseCommandServiceTest {
     CourseException exception =
         assertThrows(
             CourseException.class,
-            () -> service.completeConfirmation("owner-member", command, tooLongTitle));
+            () -> service.completeConfirmation("owner-member", command, tooLongTitle, List.of(10)));
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);
@@ -2290,8 +2243,7 @@ class CourseCommandServiceTest {
   void rejectsUnregisteredGeneratedThemeOnCompleteConfirmation() {
     // given
     LocalDateTime baseTime = LocalDateTime.of(2026, 12, 1, 10, 0);
-    Course draft =
-        Course.createDraftForSave("owner-member", CourseTransport.WALKING, null, null, baseTime);
+    Course draft = Course.createDraftForSave("owner-member", CourseTransport.WALKING, baseTime);
     ReflectionTestUtils.setField(draft, "courseId", 101);
     when(courses.findByIdAndMemberIdForUpdate(101, "owner-member")).thenReturn(Optional.of(draft));
     when(courses.findThemesByNames(List.of("없는테마"))).thenReturn(List.of());
@@ -2306,7 +2258,7 @@ class CourseCommandServiceTest {
     CourseException exception =
         assertThrows(
             CourseException.class,
-            () -> service.completeConfirmation("owner-member", command, generated));
+            () -> service.completeConfirmation("owner-member", command, generated, List.of(10)));
 
     // then
     assertThat(exception.getErrorCode()).isEqualTo(CourseErrorCode.AI_GENERATION_FAILED);

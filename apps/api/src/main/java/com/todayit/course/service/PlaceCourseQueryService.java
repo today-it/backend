@@ -22,4 +22,12 @@ public interface PlaceCourseQueryService {
    * @return 활성 장소 존재 여부
    */
   boolean existsActivePlace(int placeId);
+
+  /**
+   * 특정 장소에 연결된 지역 식별자 목록을 조회합니다.
+   *
+   * @param placeId 장소 식별자
+   * @return 장소에 연결된 지역 식별자 목록
+   */
+  List<Integer> findRegionIdsByPlaceId(int placeId);
 }

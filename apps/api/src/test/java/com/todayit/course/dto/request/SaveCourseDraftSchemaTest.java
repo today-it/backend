@@ -16,7 +16,7 @@ import org.springdoc.core.providers.ObjectMapperProvider;
 class SaveCourseDraftSchemaTest {
 
   @Test
-  @DisplayName("임시저장 요청의 OpenAPI 3.1 스키마에서 조건·장소·예상시간 참조 객체와 필드 설명이 정상 노출된다")
+  @DisplayName("임시저장 요청의 OpenAPI 3.1 스키마에서 장소·예상시간 참조 객체와 필드 설명이 정상 노출된다")
   void resolvesOpenApi31SchemaWithDescriptionsAndValidObjectRefs() {
     // given
     SpringDocConfigProperties properties = new SpringDocConfigProperties();
@@ -34,34 +34,14 @@ class SaveCourseDraftSchemaTest {
     assertThat(rootSchema).isNotNull();
     assertThat(rootSchema.getDescription()).isNotBlank();
     assertThat(rootSchema.getProperties())
-        .containsOnlyKeys("courseId", "conditions", "places", "transport", "timeEstimate");
-
-    Schema<?> conditionsProp = (Schema<?>) rootSchema.getProperties().get("conditions");
-    assertThat(conditionsProp.get$ref())
-        .isEqualTo("#/components/schemas/SaveCourseDraftConditionsRequest");
-    assertThat(conditionsProp.getDescription()).isNotBlank();
-    assertThat(conditionsProp.getTypes()).isNullOrEmpty();
+        .containsOnlyKeys("courseId", "places", "transport", "timeEstimate");
 
     Schema<?> timeEstimateProp = (Schema<?>) rootSchema.getProperties().get("timeEstimate");
     assertThat(timeEstimateProp.get$ref())
         .isEqualTo("#/components/schemas/SaveCourseDraftTimeEstimateRequest");
     assertThat(timeEstimateProp.getDescription()).isNotBlank();
     assertThat(timeEstimateProp.getTypes()).isNullOrEmpty();
-
-    Schema<?> conditionsSchema = referencedSchemas.get("SaveCourseDraftConditionsRequest");
-    assertThat(conditionsSchema).isNotNull();
-    assertThat(conditionsSchema.getDescription()).isNotBlank();
-    assertThat(conditionsSchema.getProperties())
-        .containsOnlyKeys("region", "startAt", "endAt", "durationMinutes");
-    assertThat(((Schema<?>) conditionsSchema.getProperties().get("region")).getDescription())
-        .isNotBlank();
-    assertThat(((Schema<?>) conditionsSchema.getProperties().get("startAt")).getDescription())
-        .isNotBlank();
-    assertThat(((Schema<?>) conditionsSchema.getProperties().get("endAt")).getDescription())
-        .isNotBlank();
-    assertThat(
-            ((Schema<?>) conditionsSchema.getProperties().get("durationMinutes")).getDescription())
-        .isNotBlank();
+    assertThat(referencedSchemas).doesNotContainKey("SaveCourseDraftConditionsRequest");
 
     Schema<?> placeSchema = referencedSchemas.get("SaveCourseDraftPlaceRequest");
     assertThat(placeSchema).isNotNull();

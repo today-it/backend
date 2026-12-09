@@ -26,6 +26,17 @@ public interface PlaceRepository extends JpaRepository<Place, Integer> {
       @Param("placeIds") List<Integer> placeIds);
 
   /**
+   * 특정 장소에 연결된 지역 식별자 목록을 오름차순으로 조회합니다.
+   *
+   * @param placeId 장소 식별자
+   * @return 장소에 연결된 지역 식별자 목록
+   */
+  @Query(
+      "select distinct rp.region.regionId from RegionPlace rp "
+          + "where rp.place.placeId = :placeId order by rp.region.regionId asc")
+  List<Integer> findRegionIdsByPlaceId(@Param("placeId") int placeId);
+
+  /**
    * 활성화되고 삭제되지 않은 장소를 페이지 단위로 조회합니다.
    *
    * @param regionIds 선택한 지역 경로에 포함되는 지역 식별자 목록

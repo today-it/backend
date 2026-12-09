@@ -274,6 +274,13 @@ public class PlaceQueryService implements PlaceScrapQueryService, PlaceCourseQue
     return placeRepository.existsByPlaceIdAndIsActiveTrueAndIsDeletedFalse(placeId);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(readOnly = true)
+  public List<Integer> findRegionIdsByPlaceId(int placeId) {
+    return placeRepository.findRegionIdsByPlaceId(placeId);
+  }
+
   /**
    * 코스 등 장소를 참조하는 기능에서 장소가 조회 가능한 상태인지 검증합니다.
    *

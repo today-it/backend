@@ -194,18 +194,12 @@ public class Course {
    *
    * @param memberId 작성자 식별자
    * @param transport 이동수단, 미입력 시 null
-   * @param startAt 방문 시작 시각, 미입력 시 null
-   * @param endAt 방문 종료 시각, 미입력 시 null
    * @param createdAt 서버 생성 시각
    * @return 초기 버전 1의 비공개 DRAFT 코스
    */
   public static Course createDraftForSave(
-      String memberId,
-      CourseTransport transport,
-      LocalDateTime startAt,
-      LocalDateTime endAt,
-      LocalDateTime createdAt) {
-    return new Course(memberId, null, transport, startAt, endAt, List.of(), createdAt);
+      String memberId, CourseTransport transport, LocalDateTime createdAt) {
+    return new Course(memberId, null, transport, null, null, List.of(), createdAt);
   }
 
   /**

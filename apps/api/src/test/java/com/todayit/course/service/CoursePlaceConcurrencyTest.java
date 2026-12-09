@@ -305,8 +305,6 @@ class CoursePlaceConcurrencyTest {
             null,
             false,
             null,
-            false,
-            null,
             new SaveCourseDraftTimeEstimateCommand(1L, 30, calculatedAt.plusMinutes(5))));
 
     // then

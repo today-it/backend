@@ -939,6 +939,9 @@ public class CourseFacade implements MemberCourseQueryService {
     if (placeMap.size() != placeIds.size()) {
       throw new CourseException(CourseErrorCode.PLACE_NOT_FOUND);
     }
+    int firstPlaceId = preparation.visits().get(0).placeId();
+    List<Integer> firstPlaceRegionIds =
+        placeCourseQueryService.findRegionIdsByPlaceId(firstPlaceId);
 
     List<CourseSummaryVisitInput> visitInputs =
         preparation.visits().stream()
@@ -977,7 +980,8 @@ public class CourseFacade implements MemberCourseQueryService {
     }
 
     ConfirmCourseResult result =
-        courseCommandService.completeConfirmation(memberId, command, generated);
+        courseCommandService.completeConfirmation(
+            memberId, command, generated, firstPlaceRegionIds);
     LOG.info(
         "코스 최종 확정 조정 완료: courseId={}, status={}, visibility={}",
         result.courseId(),

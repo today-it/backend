@@ -6,7 +6,6 @@ import com.todayit.course.entity.CourseTransport;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
-import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
 import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -46,13 +45,6 @@ public class SaveCourseDraftRequest {
   private Integer courseId;
 
   @Schema(
-      description = "코스 조건(지역·방문 일시·예상 소요 시간) 정보입니다. 생략 시 유지, `null` 전달 시 조건을 초기화합니다.",
-      requiredMode = Schema.RequiredMode.NOT_REQUIRED)
-  private SaveCourseDraftConditionsRequest conditions;
-
-  private boolean conditionsPresent;
-
-  @Schema(
       description =
           """
           코스 방문 장소 목록입니다.
@@ -88,7 +80,7 @@ public class SaveCourseDraftRequest {
           """
           FE에서 계산한 장소 간 예상 이동시간 후보 정보입니다.
 
-          - 최신 임시저장 완료 후 `courseId`와 함께 별도 전송하며 `conditions`, `places`, `transport` 수정과 혼합할 수 없습니다.
+          - 최신 임시저장 완료 후 `courseId`와 함께 별도 전송하며 `places`, `transport` 수정과 혼합할 수 없습니다.
           - `basedOnVersion`이 서버의 현재 초안 `version`과 일치할 때만 저장하며, 편집 `version`은 증가시키지 않습니다.
           """,
       requiredMode = Schema.RequiredMode.NOT_REQUIRED)
@@ -109,17 +101,6 @@ public class SaveCourseDraftRequest {
   @JsonSetter("courseId")
   public void setCourseId(Integer courseId) {
     this.courseId = courseId;
-  }
-
-  /**
-   * 코스 조건 정보를 설정합니다.
-   *
-   * @param conditions 코스 조건 정보, 초기화 시 null
-   */
-  @JsonSetter("conditions")
-  public void setConditions(SaveCourseDraftConditionsRequest conditions) {
-    this.conditions = conditions;
-    this.conditionsPresent = true;
   }
 
   /**
@@ -214,15 +195,6 @@ public class SaveCourseDraftRequest {
     return courseId;
   }
 
-  public SaveCourseDraftConditionsRequest getConditions() {
-    return conditions;
-  }
-
-  @JsonIgnore
-  public boolean isConditionsPresent() {
-    return conditionsPresent;
-  }
-
   public List<SaveCourseDraftPlaceRequest> getPlaces() {
     return places;
   }
@@ -263,18 +235,11 @@ public class SaveCourseDraftRequest {
       throw new CourseException(CourseErrorCode.INVALID_COURSE_ID);
     }
     if (timeEstimatePresent) {
-      if (timeEstimate == null
-          || courseId == null
-          || conditionsPresent
-          || placesPresent
-          || transportPresent) {
+      if (timeEstimate == null || courseId == null || placesPresent || transportPresent) {
         throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
       }
       timeEstimate.validate();
       return;
-    }
-    if (conditionsPresent && conditions != null) {
-      conditions.validate();
     }
     if (placesPresent && places == null) {
       throw new CourseException(CourseErrorCode.INVALID_DRAFT_PLACES);
@@ -324,8 +289,6 @@ public class SaveCourseDraftRequest {
    * @return 코스 임시저장 명령
    */
   public SaveCourseDraftCommand toCommand() {
-    SaveCourseDraftConditionsCommand conditionsCommand =
-        conditions != null ? conditions.toCommand() : null;
     List<SaveCourseDraftPlaceCommand> placeCommands =
         places == null
             ? null
@@ -336,13 +299,6 @@ public class SaveCourseDraftRequest {
     SaveCourseDraftTimeEstimateCommand timeEstimateCommand =
         timeEstimate != null ? timeEstimate.toCommand() : null;
     return new SaveCourseDraftCommand(
-        courseId,
-        conditionsPresent,
-        conditionsCommand,
-        placesPresent,
-        placeCommands,
-        transportPresent,
-        transport,
-        timeEstimateCommand);
+        courseId, placesPresent, placeCommands, transportPresent, transport, timeEstimateCommand);
   }
 }

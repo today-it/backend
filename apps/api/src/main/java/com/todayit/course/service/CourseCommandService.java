@@ -18,7 +18,6 @@ import com.todayit.course.service.command.AddCoursePlaceCommand;
 import com.todayit.course.service.command.ConfirmCourseCommand;
 import com.todayit.course.service.command.CreateCourseCommand;
 import com.todayit.course.service.command.SaveCourseDraftCommand;
-import com.todayit.course.service.command.SaveCourseDraftConditionsCommand;
 import com.todayit.course.service.command.SaveCourseDraftPlaceCommand;
 import com.todayit.course.service.command.SaveCourseDraftTimeEstimateCommand;
 import com.todayit.course.service.command.UpdateCourseConditionsCommand;
@@ -703,10 +702,7 @@ public class CourseCommandService {
 
   private SaveCourseDraftResult saveDraftTimeEstimate(
       String memberId, SaveCourseDraftCommand command) {
-    if (command.courseId() == null
-        || command.conditionsPresent()
-        || command.placesPresent()
-        || command.transportPresent()) {
+    if (command.courseId() == null || command.placesPresent() || command.transportPresent()) {
       throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
     }
     Course course =
@@ -776,39 +772,10 @@ public class CourseCommandService {
     if (!command.placesPresent() || command.places() == null || command.places().isEmpty()) {
       throw new CourseException(CourseErrorCode.INVALID_DRAFT_PLACES);
     }
-    LocalDateTime startAt = null;
-    LocalDateTime endAt = null;
-    List<Integer> regionIds = List.of();
-
-    if (command.conditionsPresent() && command.conditions() != null) {
-      SaveCourseDraftConditionsCommand conditions = command.conditions();
-      if (conditions.startAtPresent()) {
-        startAt = conditions.startAt();
-      }
-      if (conditions.endAtPresent()) {
-        endAt = conditions.endAt();
-      }
-      if (conditions.durationMinutesPresent() && conditions.durationMinutes() != null) {
-        if (startAt == null) {
-          throw new CourseException(CourseErrorCode.START_AT_REQUIRED);
-        }
-        endAt = startAt.plusMinutes(conditions.durationMinutes());
-      }
-      if (conditions.regionPresent() && conditions.region() != null) {
-        regionIds = resolveRegionIds(conditions.region());
-      }
-    }
-    if (startAt != null && endAt != null && !endAt.isAfter(startAt)) {
-      throw new CourseException(CourseErrorCode.INVALID_END_AT);
-    }
-
     CourseTransport transport = command.transportPresent() ? command.transport() : null;
     LocalDateTime now = LocalDateTime.now();
-    Course course = Course.createDraftForSave(memberId, transport, startAt, endAt, now);
+    Course course = Course.createDraftForSave(memberId, transport, now);
 
-    for (Integer regionId : regionIds) {
-      course.getRegions().add(RegionCourse.create(course, regionId));
-    }
     for (SaveCourseDraftPlaceCommand placeCommand : command.places()) {
       if (placeCommand.coursePlaceId() != null) {
         throw new CourseException(CourseErrorCode.INVALID_COURSE_PLACE_ID);
@@ -858,41 +825,6 @@ public class CourseCommandService {
       throw new CourseException(CourseErrorCode.INVALID_DRAFT_PLACES);
     }
 
-    LocalDateTime startAt = course.getStartAt();
-    LocalDateTime endAt = course.getEndAt();
-    boolean shouldUpdateRegions = false;
-    List<Integer> resolvedRegionIds = List.of();
-
-    if (command.conditionsPresent()) {
-      SaveCourseDraftConditionsCommand conditions = command.conditions();
-      if (conditions == null) {
-        startAt = null;
-        endAt = null;
-        shouldUpdateRegions = true;
-      } else {
-        if (conditions.startAtPresent()) {
-          startAt = conditions.startAt();
-        }
-        if (conditions.endAtPresent()) {
-          endAt = conditions.endAt();
-        }
-        if (conditions.durationMinutesPresent() && conditions.durationMinutes() != null) {
-          if (startAt == null) {
-            throw new CourseException(CourseErrorCode.START_AT_REQUIRED);
-          }
-          endAt = startAt.plusMinutes(conditions.durationMinutes());
-        }
-        if (conditions.regionPresent()) {
-          shouldUpdateRegions = true;
-          resolvedRegionIds =
-              conditions.region() == null ? List.of() : resolveRegionIds(conditions.region());
-        }
-      }
-    }
-    if (startAt != null && endAt != null && !endAt.isAfter(startAt)) {
-      throw new CourseException(CourseErrorCode.INVALID_END_AT);
-    }
-
     CourseTransport transport =
         command.transportPresent() ? command.transport() : course.getTransport();
     boolean transportChanged = !Objects.equals(course.getTransport(), transport);
@@ -914,10 +846,6 @@ public class CourseCommandService {
             throw new CourseException(CourseErrorCode.INVALID_COURSE_PLACE_ID);
           }
         }
-      }
-
-      if (shouldUpdateRegions) {
-        replaceCourseRegions(course, resolvedRegionIds);
       }
 
       course.getCoursePlaces().removeIf(cp -> !retainedIds.contains(cp.getCoursePlaceId()));
@@ -946,9 +874,6 @@ public class CourseCommandService {
         }
       }
       courseRepository.saveAndFlush(course);
-    } else if (shouldUpdateRegions) {
-      replaceCourseRegions(course, resolvedRegionIds);
-      courseRepository.saveAndFlush(course);
     }
 
     List<SaveCourseDraftPlaceResult> savedPlaces =
@@ -970,8 +895,6 @@ public class CourseCommandService {
     LocalDateTime now = LocalDateTime.now();
     courseRepository.updateDraft(
         course.getCourseId(),
-        startAt,
-        endAt,
         transport,
         nextVersion,
         nextTotalTravelMinutes,
@@ -1032,30 +955,6 @@ public class CourseCommandService {
       throw new CourseException(CourseErrorCode.INVALID_TIME_ESTIMATE);
     }
     return (int) estimatedTotal;
-  }
-
-  private List<Integer> resolveRegionIds(String regionCode) {
-    String strippedRegion = regionCode.strip();
-    try {
-      if (strippedRegion.length() == 2) {
-        return regionQueryService.findRegionIds(strippedRegion, null);
-      }
-      if (strippedRegion.length() == 5) {
-        String sidoCode = strippedRegion.substring(0, 2);
-        String sigunguCode = strippedRegion.substring(2);
-        return regionQueryService.findRegionIds(sidoCode, sigunguCode);
-      }
-      if (strippedRegion.length() == 3) {
-        List<Integer> regionIds = regionQueryService.findRegionIds(null, strippedRegion);
-        if (regionQueryService.hasMultipleSidos(regionIds)) {
-          throw new CourseException(CourseErrorCode.INVALID_REGION);
-        }
-        return regionIds;
-      }
-      throw new CourseException(CourseErrorCode.INVALID_REGION);
-    } catch (RegionException e) {
-      throw new CourseException(CourseErrorCode.INVALID_REGION);
-    }
   }
 
   private void replaceCourseRegions(Course course, List<Integer> regionIds) {
@@ -1170,12 +1069,16 @@ public class CourseCommandService {
    * @param memberId 인증된 작성자 식별자
    * @param command 코스 최종 확정 명령
    * @param generated 생성된 코스 소개 결과
+   * @param regionIds 첫 번째 방문 장소에서 조회한 지역 식별자 목록
    * @return 최종 확정 결과
    * @throws CourseException 생성 결과가 정책 범위를 벗어나거나 대상 코스가 확정 불가능한 경우
    */
   @Transactional
   public ConfirmCourseResult completeConfirmation(
-      String memberId, ConfirmCourseCommand command, CourseSummaryGenerationResult generated) {
+      String memberId,
+      ConfirmCourseCommand command,
+      CourseSummaryGenerationResult generated,
+      List<Integer> regionIds) {
     if (generated == null) {
       throw new CourseException(CourseErrorCode.AI_GENERATION_FAILED);
     }
@@ -1191,6 +1094,9 @@ public class CourseCommandService {
     course.getThemes().clear();
     for (Theme theme : resolvedThemes) {
       course.getThemes().add(CourseTheme.create(course, theme));
+    }
+    if (regionIds != null) {
+      replaceCourseRegions(course, regionIds);
     }
     courseRepository.saveAndFlush(course);
 
