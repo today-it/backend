@@ -48,7 +48,7 @@ public class CourseReactionQueryService {
   }
 
   /**
-   * 지정된 코스 목록 중 회원이 좋아요한 코스 식별자를 일괄 조회합니다.
+   * 지정된 코스 목록 중 회원이 좋아요한 코스 식별자를 일괄 조회한다.
    *
    * @param memberId 요청 회원 식별자, 비회원이면 null
    * @param courseIds 코스 식별자 목록

@@ -21,7 +21,7 @@ public interface CourseMemberLikeRepository extends JpaRepository<CourseMemberLi
   boolean existsByMemberIdAndCourseCourseId(String memberId, int courseId);
 
   /**
-   * 지정된 코스 목록 중 회원이 좋아요한 코스 식별자를 일괄 조회합니다.
+   * 지정된 코스 목록 중 회원이 좋아요한 코스 식별자를 일괄 조회한다.
    *
    * @param memberId 요청 회원 식별자
    * @param courseIds 조회 대상 코스 식별자 목록

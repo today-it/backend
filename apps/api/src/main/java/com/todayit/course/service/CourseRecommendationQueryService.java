@@ -110,7 +110,7 @@ public class CourseRecommendationQueryService {
   }
 
   /**
-   * 추천 카드에 표시할 회원의 코스별 좋아요 여부를 일괄 조회합니다.
+   * 추천 카드에 표시할 회원의 코스별 좋아요 여부를 일괄 조회한다.
    *
    * @param memberId 요청 회원 식별자
    * @param courseIds 코스 식별자 목록
