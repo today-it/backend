@@ -18,6 +18,7 @@ import java.util.List;
  * @param transport 이동수단
  * @param placeCount 방문 수
  * @param likeCount 좋아요 수
+ * @param liked 현재 요청 회원의 좋아요 여부
  * @param createdAt 생성 일시
  * @param updatedAt 최근 공개 시각, 미확인 시 null
  */
@@ -32,6 +33,7 @@ public record RecommendedCourseResult(
     CourseTransport transport,
     int placeCount,
     long likeCount,
+    boolean liked,
     LocalDateTime createdAt,
     LocalDateTime updatedAt) {
   /** 장소 요약 목록과 콘셉트를 방어적으로 복사합니다. */

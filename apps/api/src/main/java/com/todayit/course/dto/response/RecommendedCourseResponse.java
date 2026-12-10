@@ -24,6 +24,7 @@ import java.util.List;
  * @param visibility 공개 범위
  * @param placeCount 방문 수
  * @param likeCount 좋아요 수
+ * @param liked 현재 요청 회원의 코스 좋아요 여부
  * @param createdAt 생성 시각
  * @param updatedAt 최근 공개 시각, 미확인 시 null
  */
@@ -155,6 +156,11 @@ public record RecommendedCourseResponse(
             requiredMode = Schema.RequiredMode.REQUIRED)
         long likeCount,
     @Schema(
+            description = "현재 요청 회원의 코스 좋아요 여부입니다.",
+            example = "false",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean liked,
+    @Schema(
             description =
                 """
                 코스 생성 일시입니다.
@@ -204,6 +210,7 @@ public record RecommendedCourseResponse(
         CourseVisibility.PUBLIC,
         result.placeCount(),
         result.likeCount(),
+        result.liked(),
         result.createdAt(),
         result.updatedAt());
   }

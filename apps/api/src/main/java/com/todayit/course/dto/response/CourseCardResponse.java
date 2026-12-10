@@ -24,6 +24,7 @@ import java.util.List;
  * @param visibility 공개 범위 (PUBLIC)
  * @param placeCount 방문 장소 수
  * @param likeCount 좋아요 수
+ * @param liked 현재 요청 회원의 코스 좋아요 여부, 비회원이면 false
  * @param createdAt 생성 시각
  * @param updatedAt 최근 공개·수정 시각, 없으면 null
  */
@@ -157,6 +158,16 @@ public record CourseCardResponse(
     @Schema(
             description =
                 """
+                현재 요청 회원의 코스 좋아요 여부입니다.
+
+                - 비회원(미인증) 요청인 경우 `false`를 반환합니다.
+                """,
+            example = "false",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean liked,
+    @Schema(
+            description =
+                """
                 코스 생성 일시입니다.
 
                 - ISO 8601 형식(`yyyy-MM-dd'T'HH:mm:ss`)으로 반환합니다.
@@ -205,6 +216,7 @@ public record CourseCardResponse(
         result.visibility(),
         result.placeCount(),
         result.likeCount(),
+        result.liked(),
         result.createdAt(),
         result.updatedAt());
   }

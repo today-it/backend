@@ -59,6 +59,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -116,10 +117,11 @@ public class CourseFacade implements MemberCourseQueryService {
    * <p>시간 구간(ALL 제외) 필터와 카드 소요 시간은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만 사용합니다.
    *
    * @param command 검증된 코스 목록·필터 조회 조건
+   * @param memberId 요청 회원 식별자, 비회원이면 null
    * @return 공개 코스 카드 페이지
    */
   @Transactional(readOnly = true)
-  public PageResult<CourseCardResult> findCourses(CourseSearchCommand command) {
+  public PageResult<CourseCardResult> findCourses(CourseSearchCommand command, String memberId) {
     courseQueryService.validateThemes(command.themes());
 
     boolean regionFiltered = command.regions() != null && !command.regions().isEmpty();
@@ -169,9 +171,13 @@ public class CourseFacade implements MemberCourseQueryService {
     for (Object[] row : likeCountList) {
       likeCountMap.put(((Number) row[0]).intValue(), ((Number) row[1]).longValue());
     }
+    Set<Integer> likedCourseIds =
+        memberId == null
+            ? Set.of()
+            : courseReactionQueryService.findLikedCourseIds(memberId, courseIds);
 
     List<CourseCardResult> cardList =
-        toCourseCardResults(courses, placeMap, likeCountMap, LocalDateTime.now());
+        toCourseCardResults(courses, placeMap, likeCountMap, likedCourseIds, LocalDateTime.now());
 
     LOG.info(
         "코스 목록 조회 완료: regionFiltered={}, themes={}, transport={}, sort={}, page={}, size={}, resultCount={}",
@@ -190,6 +196,7 @@ public class CourseFacade implements MemberCourseQueryService {
       List<Course> courses,
       Map<Integer, CoursePlaceItem> placeMap,
       Map<Integer, Long> likeCountMap,
+      Set<Integer> likedCourseIds,
       LocalDateTime now) {
     return courses.stream()
         .map(
@@ -226,6 +233,7 @@ public class CourseFacade implements MemberCourseQueryService {
                   course.getVisibility(),
                   course.getCoursePlaces().size(),
                   likeCount,
+                  likedCourseIds.contains(course.getCourseId()),
                   course.getCreatedAt(),
                   course.getUpdatedAt());
             })

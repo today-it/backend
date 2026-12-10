@@ -90,13 +90,15 @@ public class CourseController implements CourseApiDocs {
    * 공개·확정 코스 목록을 필터, 정렬 및 페이징 조건에 맞게 조회합니다.
    *
    * @param request 코스 목록 및 필터 조회 조건
+   * @param authentication 선택 인증 정보
    * @return 공개 코스 카드 페이지 응답
    */
   @Override
   @GetMapping
   public ResponseEntity<CommonResponse<PageResponse<CourseCardResponse>>> findCourses(
-      @ModelAttribute CourseSearchRequest request) {
-    PageResult<CourseCardResult> result = courseFacade.findCourses(request.toCommand());
+      @ModelAttribute CourseSearchRequest request, Authentication authentication) {
+    String memberId = authentication == null ? null : authentication.getName();
+    PageResult<CourseCardResult> result = courseFacade.findCourses(request.toCommand(), memberId);
     PageResponse<CourseCardResponse> response = PageResponse.from(result, CourseCardResponse::from);
     LOG.info(
         "코스 목록 조회 완료: page={}, size={}, count={}",

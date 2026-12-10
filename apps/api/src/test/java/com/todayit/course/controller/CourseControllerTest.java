@@ -1808,6 +1808,7 @@ class CourseControllerTest {
             CourseVisibility.PUBLIC,
             3,
             128L,
+            false,
             createdAt,
             updatedAt);
     CourseSearchCommand expectedCommand =
@@ -1819,7 +1820,7 @@ class CourseControllerTest {
             CourseSort.POPULAR,
             0,
             20);
-    when(courseFacade.findCourses(expectedCommand))
+    when(courseFacade.findCourses(expectedCommand, null))
         .thenReturn(new PageResult<>(List.of(card), 0, 20, 1));
 
     // when
@@ -1864,11 +1865,55 @@ class CourseControllerTest {
         .andExpect(jsonPath("$.data.content[0].visibility").value("PUBLIC"))
         .andExpect(jsonPath("$.data.content[0].placeCount").value(3))
         .andExpect(jsonPath("$.data.content[0].likeCount").value(128))
+        .andExpect(jsonPath("$.data.content[0].liked").value(false))
         .andExpect(jsonPath("$.data.page").value(0))
         .andExpect(jsonPath("$.data.size").value(20))
         .andExpect(jsonPath("$.data.totalElements").value(1))
         .andExpect(jsonPath("$.data.totalPages").value(1));
-    verify(courseFacade).findCourses(expectedCommand);
+    verify(courseFacade).findCourses(expectedCommand, null);
+  }
+
+  @Test
+  @DisplayName("로그인한 회원이 코스 목록을 조회하면 인증 회원 식별자를 전달하고 liked 여부를 반환한다")
+  void passesAuthenticatedMemberIdAndReturnsLikedOnFindCourses() throws Exception {
+    // given
+    LocalDateTime createdAt = LocalDateTime.of(2026, 11, 20, 10, 0);
+    CourseCardResult card =
+        new CourseCardResult(
+            1,
+            "행궁동 로맨틱 산책 코스",
+            "소개글",
+            List.of(),
+            null,
+            List.of("로맨틱"),
+            120,
+            CourseTransport.WALKING,
+            CourseStatus.ACTIVE,
+            CourseVisibility.PUBLIC,
+            2,
+            5L,
+            true,
+            createdAt,
+            null);
+    CourseSearchCommand expectedCommand =
+        new CourseSearchCommand(
+            List.of(), List.of(), CourseDurationFilter.ALL, null, CourseSort.LATEST, 0, 20);
+    when(courseFacade.findCourses(expectedCommand, "member-1"))
+        .thenReturn(new PageResult<>(List.of(card), 0, 20, 1));
+
+    // when
+    ResultActions result =
+        mvc.perform(
+            get("/api/v1/courses")
+                .principal(new UsernamePasswordAuthenticationToken("member-1", null, List.of())));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.content[0].courseId").value(1))
+        .andExpect(jsonPath("$.data.content[0].liked").value(true));
+    verify(courseFacade).findCourses(expectedCommand, "member-1");
   }
 
   @Test

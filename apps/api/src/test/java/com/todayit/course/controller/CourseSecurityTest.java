@@ -1,6 +1,8 @@
 package com.todayit.course.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,7 +58,7 @@ class CourseSecurityTest {
   @DisplayName("코스 목록 및 필터 조회는 비회원 요청도 허용한다")
   void allowsAnonymousCourseListSearch() throws Exception {
     // given
-    when(facade.findCourses(any())).thenReturn(new PageResult<>(List.of(), 0, 20, 0));
+    when(facade.findCourses(any(), isNull())).thenReturn(new PageResult<>(List.of(), 0, 20, 0));
 
     // when
     ResultActions result = mvc.perform(get("/api/v1/courses"));
@@ -66,7 +68,28 @@ class CourseSecurityTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
         .andExpect(jsonPath("$.data.content").isEmpty());
-    verify(facade).findCourses(any());
+    verify(facade).findCourses(any(), isNull());
+  }
+
+  @Test
+  @DisplayName("코스 목록 및 필터 조회 시 Bearer 토큰이 있으면 인증된 회원 식별자를 전달한다")
+  void passesAuthenticatedMemberIdOnCourseListSearch() throws Exception {
+    // given
+    when(tokens.validateToken("valid-token")).thenReturn(true);
+    when(tokens.getMemberId("valid-token")).thenReturn("member-1");
+    when(tokens.getSessionId("valid-token")).thenReturn("session-1");
+    when(sessions.isSessionActive("session-1", "member-1")).thenReturn(true);
+    when(tokens.getRoles("valid-token")).thenReturn(List.of("USER"));
+    when(facade.findCourses(any(), eq("member-1")))
+        .thenReturn(new PageResult<>(List.of(), 0, 20, 0));
+
+    // when
+    ResultActions result =
+        mvc.perform(get("/api/v1/courses").header("Authorization", "Bearer valid-token"));
+
+    // then
+    result.andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+    verify(facade).findCourses(any(), eq("member-1"));
   }
 
   @Test

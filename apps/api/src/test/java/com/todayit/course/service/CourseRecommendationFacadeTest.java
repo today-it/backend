@@ -2,6 +2,7 @@ package com.todayit.course.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -29,6 +30,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -154,6 +156,7 @@ class CourseRecommendationFacadeTest {
                 12, new CoursePlaceItem(12, "카페", "CAFE", null, null, null, "image-1"),
                 15, new CoursePlaceItem(15, "식당", "RESTAURANT", null, null, null, null),
                 14, new CoursePlaceItem(14, "공원", "NATURE_WALK", null, null, null, "image-3")));
+    when(queries.findLikedCourseIds("member", List.of(1))).thenReturn(Set.of(1));
 
     // when
     List<RecommendedCourseResult> results =
@@ -168,7 +171,30 @@ class CourseRecommendationFacadeTest {
             new CourseCardPlaceResult(2, 15, "식당", "RESTAURANT", null),
             new CourseCardPlaceResult(3, 14, "공원", "NATURE_WALK", "image-3"));
     assertThat(card.durationMinutes()).isEqualTo(150);
+    assertThat(card.liked()).isTrue();
     assertThat(card.createdAt()).isEqualTo(matching.getCreatedAt());
+    verify(queries).findLikedCourseIds("member", List.of(1));
+  }
+
+  @Test
+  @DisplayName("추천 코스 응답의 각 카드에 요청 회원의 좋아요 여부를 설정한다")
+  void setsLikedStatusPerRecommendedCourse() {
+    // given
+    when(members.getRecommendationProfile("member"))
+        .thenReturn(new CourseRecommendationProfile(false, null, null));
+    when(queries.findCandidates()).thenReturn(List.of(course(1), course(2)));
+    when(queries.findLikedCourseIds(eq("member"), any())).thenReturn(Set.of(2));
+
+    // when
+    List<RecommendedCourseResult> results =
+        facade.recommend("member", command(null, List.of(), null, null));
+
+    // then
+    assertThat(results)
+        .extracting(RecommendedCourseResult::courseId, RecommendedCourseResult::liked)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(1, false),
+            org.assertj.core.groups.Tuple.tuple(2, true));
   }
 
   @Test

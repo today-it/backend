@@ -206,9 +206,12 @@ public class CourseRecommendationFacade {
       return List.of();
     }
     Map<Integer, Long> likeCounts = counts(recommendations.countLikes(rankedIds));
+    Set<Integer> likedCourseIds = recommendations.findLikedCourseIds(memberId, rankedIds);
     Map<Integer, CoursePlaceItem> placeDetails = places.findPlacesByIds(placeIds);
     List<RecommendedCourseResult> results =
-        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts, now)).toList();
+        rankedIds.stream()
+            .map(id -> toCard(byId.get(id), placeDetails, likeCounts, likedCourseIds, now))
+            .toList();
     LOG.info("추천 코스 조회 완료: 후보 {}건, 결과 {}건", candidates.size(), results.size());
     return results;
   }
@@ -219,6 +222,7 @@ public class CourseRecommendationFacade {
    * @param course 카드로 표시할 추천 코스
    * @param details 장소 식별자별 조회 결과
    * @param likeCounts 코스 식별자별 좋아요 수
+   * @param likedCourseIds 요청 회원이 좋아요한 코스 식별자 집합
    * @param now 예상시간 만료 여부를 판단하는 기준 시각
    * @return 사용자에게 표시할 추천 코스 카드
    */
@@ -226,6 +230,7 @@ public class CourseRecommendationFacade {
       Course course,
       Map<Integer, CoursePlaceItem> details,
       Map<Integer, Long> likeCounts,
+      Set<Integer> likedCourseIds,
       LocalDateTime now) {
     List<CourseCardPlaceResult> cardPlaces =
         course.getCoursePlaces().stream()
@@ -263,6 +268,7 @@ public class CourseRecommendationFacade {
         course.getTransport(),
         course.getCoursePlaces().size(),
         likeCounts.getOrDefault(course.getCourseId(), 0L),
+        likedCourseIds.contains(course.getCourseId()),
         course.getCreatedAt(),
         course.getUpdatedAt());
   }

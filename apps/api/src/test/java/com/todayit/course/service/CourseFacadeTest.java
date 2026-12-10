@@ -67,6 +67,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -171,7 +172,7 @@ class CourseFacadeTest {
         .thenReturn(new RegionSummaryResult("41", "경기도", "111", "수원시 장안구"));
 
     // when
-    PageResult<CourseCardResult> result = facade.findCourses(command);
+    PageResult<CourseCardResult> result = facade.findCourses(command, null);
 
     // then
     verify(courseQueryService).validateThemes(List.of("로맨틱"));
@@ -196,6 +197,45 @@ class CourseFacadeTest {
     assertThat(card.visibility()).isEqualTo(CourseVisibility.PUBLIC);
     assertThat(card.placeCount()).isEqualTo(3);
     assertThat(card.likeCount()).isEqualTo(15L);
+    assertThat(card.liked()).isFalse();
+    verify(courseReactionQueryService, never()).findLikedCourseIds(any(), any());
+  }
+
+  @Test
+  @DisplayName("로그인한 회원이 코스 목록을 조회하면 각 코스의 좋아요 여부를 일괄 조회해 설정한다")
+  void setsLikedStatusForAuthenticatedMemberOnFindCourses() {
+    // given
+    LocalDateTime base = LocalDateTime.of(2026, 12, 1, 10, 0);
+    Course likedCourse =
+        Course.createDraft(
+            "author-1", "좋아요 코스", CourseTransport.WALKING, base, null, List.of(), base);
+    ReflectionTestUtils.setField(likedCourse, "courseId", 1);
+    ReflectionTestUtils.setField(likedCourse, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(likedCourse, "visibility", CourseVisibility.PUBLIC);
+    Course unlikedCourse =
+        Course.createDraft("author-2", "미좋아요 코스", CourseTransport.CAR, base, null, List.of(), base);
+    ReflectionTestUtils.setField(unlikedCourse, "courseId", 2);
+    ReflectionTestUtils.setField(unlikedCourse, "status", CourseStatus.ACTIVE);
+    ReflectionTestUtils.setField(unlikedCourse, "visibility", CourseVisibility.PUBLIC);
+
+    CourseSearchCommand command =
+        new CourseSearchCommand(List.of(), List.of(), null, null, CourseSort.LATEST, 0, 20);
+    when(courseQueryService.findPublicCourses(eq(List.of()), eq(List.of()), eq(null), any()))
+        .thenReturn(new PageImpl<>(List.of(likedCourse, unlikedCourse), PageRequest.of(0, 20), 2));
+    when(courseReactionQueryService.countLikes(List.of(1, 2)))
+        .thenReturn(List.<Object[]>of(new Object[] {1, 5L}));
+    when(courseReactionQueryService.findLikedCourseIds("member-1", List.of(1, 2)))
+        .thenReturn(Set.of(1));
+    when(regions.getRegionSummary(List.of())).thenReturn(null);
+
+    // when
+    PageResult<CourseCardResult> result = facade.findCourses(command, "member-1");
+
+    // then
+    assertThat(result.content())
+        .extracting(CourseCardResult::courseId, CourseCardResult::liked)
+        .containsExactly(tuple(1, true), tuple(2, false));
+    verify(courseReactionQueryService).findLikedCourseIds("member-1", List.of(1, 2));
   }
 
   @Test
@@ -215,7 +255,7 @@ class CourseFacadeTest {
     when(courseQueryService.findPublicCoursesInDuration(any(), any(), any(), any(), any()))
         .thenReturn(org.springframework.data.domain.Page.empty());
     // when
-    PageResult<CourseCardResult> result = facade.findCourses(command);
+    PageResult<CourseCardResult> result = facade.findCourses(command, null);
 
     // then
     verify(courseQueryService).validateThemes(List.of("로맨틱"));
@@ -245,7 +285,7 @@ class CourseFacadeTest {
     when(regions.getRegionSummary(List.of())).thenReturn(null);
 
     // when
-    PageResult<CourseCardResult> result = facade.findCourses(command);
+    PageResult<CourseCardResult> result = facade.findCourses(command, null);
 
     // then
     assertThat(result.content()).hasSize(1);

@@ -55,6 +55,7 @@ public interface CourseApiDocs {
    * 공개·확정 코스 목록을 필터, 정렬 및 페이징 조건에 맞게 조회합니다.
    *
    * @param request 코스 목록 및 필터 조회 조건
+   * @param authentication 선택 인증 정보
    * @return 공개 코스 카드 페이지 응답
    */
   @Operation(
@@ -74,7 +75,12 @@ public interface CourseApiDocs {
           - `sort`: `LATEST`(최신순, 기본값) 또는 `POPULAR`(인기순) 중 선택합니다.
           - `page`: 페이지 번호 (0부터 시작, 기본값 0)
           - `size`: 페이지당 결과 개수 (1~100, 기본값 20)
-          """)
+          - 인증은 선택사항이며, 로그인한 회원이 조회하면 각 코스의 좋아요 여부(`liked`)를 반환하고 비회원이면 `false`를 반환합니다.
+          """,
+      security = {
+        @SecurityRequirement(name = ""),
+        @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
+      })
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -124,6 +130,7 @@ public interface CourseApiDocs {
                             "visibility": "PUBLIC",
                             "placeCount": 3,
                             "likeCount": 128,
+                            "liked": false,
                             "createdAt": "2026-10-12T10:00:00",
                             "updatedAt": "2026-10-12T12:00:00"
                           }
@@ -181,7 +188,8 @@ public interface CourseApiDocs {
                             "{\"success\":false,\"code\":\"INTERNAL_SERVER_ERROR\",\"message\":\"서버 내부 오류가 발생했습니다.\"}")))
   })
   ResponseEntity<CommonResponse<PageResponse<CourseCardResponse>>> findCourses(
-      @ParameterObject CourseSearchRequest request);
+      @ParameterObject CourseSearchRequest request,
+      @Parameter(hidden = true) Authentication authentication);
 
   /**
    * 새로운 코스를 DRAFT 상태로 생성합니다.

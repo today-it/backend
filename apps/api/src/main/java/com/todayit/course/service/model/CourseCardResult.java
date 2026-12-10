@@ -22,6 +22,7 @@ import java.util.List;
  * @param visibility 공개 범위
  * @param placeCount 포함된 방문 장소 수
  * @param likeCount 좋아요 수
+ * @param liked 현재 요청 회원의 좋아요 여부, 비회원이면 false
  * @param createdAt 생성 일시
  * @param updatedAt 최근 수정·공개 일시, 없으면 null
  */
@@ -38,6 +39,7 @@ public record CourseCardResult(
     CourseVisibility visibility,
     int placeCount,
     long likeCount,
+    boolean liked,
     LocalDateTime createdAt,
     LocalDateTime updatedAt) {
 

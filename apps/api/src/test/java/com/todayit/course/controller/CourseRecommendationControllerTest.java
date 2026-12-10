@@ -70,6 +70,7 @@ class CourseRecommendationControllerTest {
             CourseTransport.WALKING,
             1,
             12L,
+            true,
             createdAt,
             updatedAt);
     when(facade.recommend(eq("member"), any())).thenReturn(List.of(card));
@@ -96,6 +97,7 @@ class CourseRecommendationControllerTest {
             jsonPath("$.data.courses[0].places[0].imageUrl")
                 .value("https://example.com/place-1.jpg"))
         .andExpect(jsonPath("$.data.courses[0].durationMinutes").value(180))
+        .andExpect(jsonPath("$.data.courses[0].liked").value(true))
         .andExpect(jsonPath("$.data.courses[0].createdAt").exists());
     verify(facade)
         .recommend(
