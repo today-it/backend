@@ -113,10 +113,12 @@ public class SecurityConfig {
                         "/api/v1/auth/oauth/kakao",
                         "/api/v1/auth/signup",
                         "/api/v1/auth/refresh",
-                        "/api/v1/auth/email-verifications",
-                        "/api/v1/auth/email-verifications/confirm")
+                        "/api/v1/auth/emails/verification",
+                        "/api/v1/auth/emails/verification/confirm")
                     .permitAll()
-
+                    // 로그인하지 않은 사용자의 비밀번호 재설정 허용
+                    .requestMatchers(HttpMethod.PATCH, "/api/v1/auth/password")
+                    .permitAll()
                     // 회원가입 전 이메일 중복 확인해야함
                     .requestMatchers(HttpMethod.GET, "/api/v1/auth/emails/check")
                     .permitAll()
@@ -136,9 +138,13 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/courses/recommendations")
                     .authenticated()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/courses/drafts")
+                    .authenticated()
                     .requestMatchers(HttpMethod.GET, "/api/v1/courses")
                     .permitAll()
                     .requestMatchers(HttpMethod.GET, "/api/v1/courses/*")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/courses/*/estimated-time")
                     .permitAll()
 
                     // 컨테이너 오케스트레이션에서 애플리케이션 생존 여부만 확인

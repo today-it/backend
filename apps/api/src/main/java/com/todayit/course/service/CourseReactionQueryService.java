@@ -3,6 +3,7 @@ package com.todayit.course.service;
 import com.todayit.course.repository.CourseMemberLikeRepository;
 import com.todayit.course.repository.CourseScrapRepository;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -44,6 +45,25 @@ public class CourseReactionQueryService {
     LOG.info(
         "코스별 좋아요 수 일괄 조회: courseCount={}, matchedCourseCount={}", courseIds.size(), results.size());
     return results;
+  }
+
+  /**
+   * 지정된 코스 목록 중 회원이 좋아요한 코스 식별자를 일괄 조회한다.
+   *
+   * @param memberId 요청 회원 식별자, 비회원이면 null
+   * @param courseIds 코스 식별자 목록
+   * @return 좋아요한 코스 식별자 집합
+   */
+  public Set<Integer> findLikedCourseIds(String memberId, List<Integer> courseIds) {
+    if (memberId == null || courseIds.isEmpty()) {
+      return Set.of();
+    }
+    Set<Integer> likedCourseIds = likes.findLikedCourseIds(memberId, courseIds);
+    LOG.info(
+        "코스별 회원 좋아요 여부 일괄 조회: courseCount={}, likedCourseCount={}",
+        courseIds.size(),
+        likedCourseIds.size());
+    return likedCourseIds;
   }
 
   /**

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,10 +21,12 @@ import com.todayit.common.pagination.PageResult;
 import com.todayit.course.exception.CourseErrorCode;
 import com.todayit.course.exception.CourseException;
 import com.todayit.course.service.CourseFacade;
-import com.todayit.course.service.CoursePlaceQueryService;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
-import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.LoginRequestService;
+import com.todayit.member.service.MemberWithdrawalService;
+import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.model.GoogleLoginResult;
 import com.todayit.member.service.model.KakaoLoginResult;
 import com.todayit.member.service.model.LoginResult;
@@ -70,7 +73,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SecurityConfigTest {
 
   private final MockMvc mockMvc;
-  @MockitoBean private LoginFacade loginFacade;
+  @MockitoBean private LoginRequestService loginRequestService;
 
   @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
@@ -82,12 +85,14 @@ public class SecurityConfigTest {
 
   @MockitoBean private PlaceCommandService placeCommandService;
 
-  @MockitoBean private CoursePlaceQueryService coursePlaceQueryService;
+  @MockitoBean private CourseQueryService coursePlaceQueryService;
 
   @MockitoBean private GoogleLoginService googleLoginService;
 
   @MockitoBean private KakaoLoginService kakaoLoginService;
   @MockitoBean private CourseFacade courseFacade;
+  @MockitoBean private PasswordResetService passwordResetService;
+  @MockitoBean private MemberWithdrawalService memberWithdrawalService;
 
   @Autowired
   SecurityConfigTest(MockMvc mockMvc) {
@@ -162,7 +167,7 @@ public class SecurityConfigTest {
 
     LoginResult loginResult = new LoginResult(member, "access-token", "refresh-token", 1800L);
 
-    when(loginFacade.login(any())).thenReturn(loginResult);
+    when(loginRequestService.login(any())).thenReturn(loginResult);
 
     // When
     ResultActions result =
@@ -480,5 +485,92 @@ public class SecurityConfigTest {
         .andExpect(jsonPath("$.success").value(true))
         .andExpect(jsonPath("$.data.isNewMember").value(true))
         .andExpect(jsonPath("$.data.signupToken").value("signup-token"));
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정 API는 로그인 없이 접근할 수 있다")
+  void allowsAnonymousPasswordReset() throws Exception {
+    // Given
+    // 로그인 정보 없이 접근할 요청 경로
+    String path = "/api/v1/auth/password";
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            patch(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "resetToken": "reset-token",
+                                      "newPassword": "NewPassword123!"
+                                    }
+                                                    """));
+
+    // Then
+    response.andExpect(status().isNoContent());
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 POST API는 인증 없이 호출할 수 없다")
+  void rejectsAnonymousMemberWithdrawal() throws Exception {
+    // Given
+    String path = "/api/v1/members/me";
+
+    // When
+    ResultActions result =
+        mockMvc.perform(
+            post(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                                    {
+                                      "password": "CurrentPassword123!"
+                                    }
+                                    """));
+
+    // Then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+  }
+
+  @Test
+  @DisplayName("변경된 이메일 인증 API는 로그인 없이 접근할 수 있다")
+  void allowsAnonymousEmailVerification() throws Exception {
+    // Given
+    String invalidRequest =
+        """
+            {
+              "email": "",
+              "purpose": "SIGNUP"
+            }
+            """;
+
+    String invalidConfirmRequest =
+        """
+            {
+              "email": "",
+              "verificationCode": "123456",
+              "purpose": "SIGNUP"
+            }
+            """;
+
+    // When & Then: 인증 오류가 아닌 요청값 검증 오류를 반환합니다.
+    mockMvc
+        .perform(
+            post("/api/v1/auth/emails/verification")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidRequest))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/emails/verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(invalidConfirmRequest))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
   }
 }

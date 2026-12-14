@@ -6,24 +6,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.todayit.common.auth.service.LoginAttemptService;
 import com.todayit.common.exception.BusinessException;
+import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.course.service.CourseQueryService;
 import com.todayit.member.entity.Member;
+import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.entity.PreferredRegionCode;
 import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.repository.MemberAgreementRepository;
 import com.todayit.member.repository.MemberRepository;
+import com.todayit.member.repository.MemberRoleRepository;
 import com.todayit.member.service.command.MemberProfileCommand;
 import com.todayit.member.service.model.MemberProfileDetailsResult;
 import com.todayit.member.service.model.MemberProfileResult;
 import com.todayit.region.entity.Region;
 import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
-import com.todayit.theme.Theme;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -47,6 +52,11 @@ class MemberProfileServiceTest {
   @Mock private MemberAgreementRepository memberAgreementRepository;
   @Mock private SignupService signupService;
   @Mock private RegionRepository regionRepository;
+  @Mock private MemberRoleRepository memberRoleRepository;
+  @Mock private EmailVerificationService emailVerificationService;
+  @Mock private LoginAttemptService loginAttemptService;
+  @Mock private SignupProofService signupProofService;
+  @Mock private CourseQueryService courseQueryService;
 
   private MemberProfileService service;
 
@@ -54,7 +64,15 @@ class MemberProfileServiceTest {
   void setUp() {
     service =
         new MemberProfileService(
-            memberRepository, memberAgreementRepository, signupService, regionRepository);
+            memberRepository,
+            memberAgreementRepository,
+            signupService,
+            regionRepository,
+            memberRoleRepository,
+            emailVerificationService,
+            loginAttemptService,
+            signupProofService,
+            courseQueryService);
   }
 
   @Test
@@ -202,9 +220,7 @@ class MemberProfileServiceTest {
 
     MemberProfileCommand command =
         new MemberProfileCommand(
-            "새닉네임",
-            List.of(new PreferredRegionCode("11", "110")),
-            List.of(Theme.QUIET, Theme.ROMANTIC));
+            "새닉네임", List.of(new PreferredRegionCode("11", "110")), List.of("조용함", "로맨틱"));
 
     // When
     MemberProfileDetailsResult result = service.updateProfile(memberId, command);
@@ -213,7 +229,7 @@ class MemberProfileServiceTest {
     assertThat(result.memberId()).isEqualTo(memberId);
     assertThat(result.nickname()).isEqualTo("새닉네임");
     assertThat(result.preferredRegions()).containsExactly(new PreferredRegionCode("11", "110"));
-    assertThat(result.preferredThemes()).containsExactly(Theme.QUIET, Theme.ROMANTIC);
+    assertThat(result.preferredThemes()).containsExactly("조용함", "로맨틱");
     assertThat(result.updatedAt()).isNotNull();
 
     verify(memberRepository).updateNickname(eq(memberId), eq("새닉네임"), any(LocalDateTime.class));
@@ -222,7 +238,9 @@ class MemberProfileServiceTest {
         .updatePreferredRegion(eq(memberId), eq(region), any(LocalDateTime.class));
 
     verify(memberRepository)
-        .updatePreferredThemes(eq(memberId), eq("QUIET,ROMANTIC"), any(LocalDateTime.class));
+        .updatePreferredThemes(eq(memberId), eq("조용함,로맨틱"), any(LocalDateTime.class));
+
+    verify(courseQueryService).validateThemes(List.of("조용함", "로맨틱"));
 
     verify(regionRepository).findIdsByCodes("11", "110");
     verify(regionRepository).findById(1);
@@ -240,7 +258,7 @@ class MemberProfileServiceTest {
     when(region.getRegionId()).thenReturn(1);
 
     ReflectionTestUtils.setField(member, "preferredRegion", region);
-    ReflectionTestUtils.setField(member, "preferredThemeCodes", new String[] {"QUIET"});
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함"});
 
     when(memberRepository.findByIdForUpdate(member.getId())).thenReturn(Optional.of(member));
 
@@ -258,6 +276,8 @@ class MemberProfileServiceTest {
 
     verify(memberRepository)
         .updatePreferredThemes(eq(member.getId()), eq(""), any(LocalDateTime.class));
+
+    verify(courseQueryService, never()).validateThemes(any());
   }
 
   @Test
@@ -290,7 +310,7 @@ class MemberProfileServiceTest {
 
     when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
 
-    MemberProfileCommand command = new MemberProfileCommand(null, null, List.of(Theme.QUIET));
+    MemberProfileCommand command = new MemberProfileCommand(null, null, List.of("조용함"));
 
     // When & Then
     assertThatThrownBy(() -> service.updateProfile(memberId, command))
@@ -303,6 +323,11 @@ class MemberProfileServiceTest {
     assertThat(member.getPreferredThemes()).isEmpty();
 
     verify(memberAgreementRepository).existsAgreedActiveAgreement(memberId, "PREFERENCE");
+
+    verify(courseQueryService, never()).validateThemes(any());
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
   }
 
   @Test
@@ -328,6 +353,8 @@ class MemberProfileServiceTest {
     verify(memberRepository).updateNickname(eq(memberId), eq("새닉네임"), any(LocalDateTime.class));
 
     verify(memberAgreementRepository, never()).existsAgreedActiveAgreement(memberId, "PREFERENCE");
+
+    verify(courseQueryService, never()).validateThemes(any());
   }
 
   @Test
@@ -396,5 +423,233 @@ class MemberProfileServiceTest {
             exception ->
                 assertThat(exception.getErrorCode())
                     .isEqualTo(MemberErrorCode.NICKNAME_ALREADY_EXISTS));
+  }
+
+  @Test
+  @DisplayName("활성 LOCAL 회원을 탈퇴 처리하고 권한과 인증정보를 제거한다")
+  void withdrawsActiveMember() {
+    // Given
+    String email = "user@test.com";
+    Member member = Member.createLocal(email, "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
+
+    // When
+    service.withdraw(memberId);
+
+    // Then
+    verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
+
+    verify(memberRoleRepository).deleteByMemberId(memberId);
+    verify(emailVerificationService).clearPasswordReset(email, memberId);
+    verify(emailVerificationService).clearSignupVerification(email);
+    verify(signupProofService).revoke(MemberProvider.LOCAL, email);
+    verify(loginAttemptService).resetFailures(email);
+  }
+
+  @Test
+  @DisplayName("이미 비활성 상태인 회원은 탈퇴할 수 없다")
+  void rejectsAlreadyWithdrawnMember() {
+    // Given
+    String memberId = "member-1";
+
+    Member member = mock(Member.class);
+    when(member.isActive()).thenReturn(false);
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    // When & Then
+    assertThatThrownBy(() -> service.withdraw(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    verify(memberRepository, never()).deactivate(anyString(), any(LocalDateTime.class));
+
+    verify(memberRoleRepository, never()).deleteByMemberId(anyString());
+  }
+
+  @Test
+  @DisplayName("소셜 회원 탈퇴 시 권한을 제거하고 LOCAL 인증정보는 정리하지 않는다")
+  void withdrawsSocialMember() {
+    // Given
+    Member member = Member.createGoogle("google-user-1", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
+
+    // When
+    service.withdraw(memberId);
+
+    // Then
+    verify(memberRepository).deactivate(eq(memberId), any(LocalDateTime.class));
+
+    verify(memberRoleRepository).deleteByMemberId(memberId);
+
+    verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
+
+    verify(loginAttemptService, never()).resetFailures(anyString());
+    verify(signupProofService).revoke(MemberProvider.GOOGLE, "google-user-1");
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴 UPDATE에 실패하면 권한과 인증정보를 제거하지 않는다")
+  void rejectsFailedWithdrawalUpdate() {
+    // Given
+    Member member = Member.createLocal("user@test.com", "encoded-password", "테스트");
+
+    String memberId = member.getId();
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(0);
+
+    // When & Then
+    assertThatThrownBy(() -> service.withdraw(memberId))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    verify(memberRoleRepository, never()).deleteByMemberId(anyString());
+
+    verify(emailVerificationService, never()).clearPasswordReset(anyString(), anyString());
+
+    verify(loginAttemptService, never()).resetFailures(anyString());
+    verify(signupProofService, never()).revoke(any(), anyString());
+  }
+
+  @Test
+  @DisplayName("Kakao 탈퇴 시 해당 계정의 가입 인증을 무효화한다")
+  void revokesKakaoSignupProof() {
+    // Given
+    Member member = Member.createKakao("123456789", "테스트");
+    String memberId = member.getId();
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+    when(memberRepository.deactivate(eq(memberId), any(LocalDateTime.class))).thenReturn(1);
+
+    // When
+    service.withdraw(memberId);
+
+    // Then
+    verify(signupProofService).revoke(MemberProvider.KAKAO, "123456789");
+    verify(emailVerificationService, never()).clearSignupVerification(anyString());
+  }
+
+  @Test
+  @DisplayName("탈퇴 여부는 기존 활성 상태와 별개로 확인한다")
+  void checksWithdrawnStatus() {
+    // Given
+    when(memberRepository.existsByIdAndWithdrawnAtIsNotNull("member-1")).thenReturn(true);
+    // When & Then
+    assertThat(service.isWithdrawn("member-1")).isTrue();
+    assertThat(service.isWithdrawn("member-2")).isFalse();
+  }
+
+  @Test
+  @DisplayName("탈퇴 회원의 잔존 프로필 파일 정리 대상 조회를 위임한다")
+  void findsWithdrawnMembersWithProfileFiles() {
+    // Given
+    when(memberRepository.findWithdrawnMemberIdsWithProfileFiles("member-1"))
+        .thenReturn(List.of("member-2"));
+    // When & Then
+    assertThat(service.findWithdrawnMembersWithProfileFiles("member-1"))
+        .containsExactly("member-2");
+  }
+
+  @Test
+  @DisplayName("코스 테마에 등록되지 않은 선호 테마는 저장할 수 없다")
+  void rejectsUnknownPreferredTheme() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+
+    String memberId = member.getId();
+    List<String> themes = List.of("없는테마");
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PREFERENCE"))
+        .thenReturn(true);
+
+    doThrow(new InvalidRequestException("지원하지 않는 코스 콘셉트입니다."))
+        .when(courseQueryService)
+        .validateThemes(themes);
+
+    MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
+
+    // When & Then
+    assertThatThrownBy(() -> service.updateProfile(memberId, command))
+        .isInstanceOf(InvalidRequestException.class)
+        .hasMessage("지원하지 않는 코스 콘셉트입니다.");
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("기존 선호 테마와 동일하면 수정 시각을 변경하지 않는다")
+  void keepsUnchangedPreferredThemes() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "테스트회원");
+
+    String memberId = member.getId();
+    List<String> themes = List.of("조용함", "로맨틱");
+
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함", "로맨틱"});
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(memberAgreementRepository.existsAgreedActiveAgreement(memberId, "PREFERENCE"))
+        .thenReturn(true);
+
+    MemberProfileCommand command = new MemberProfileCommand(null, null, themes);
+
+    // When
+    MemberProfileDetailsResult result = service.updateProfile(memberId, command);
+
+    // Then
+    assertThat(result.preferredThemes()).containsExactlyElementsOf(themes);
+    assertThat(result.updatedAt()).isEqualTo(member.getUpdatedAt());
+
+    verify(courseQueryService).validateThemes(themes);
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
+  }
+
+  @Test
+  @DisplayName("선호 테마를 생략하면 기존 선호 테마를 유지한다")
+  void keepsPreferredThemesWhenOmitted() {
+    // Given
+    Member member = Member.createLocal("test@example.com", "encoded-password", "기존닉네임");
+
+    String memberId = member.getId();
+
+    ReflectionTestUtils.setField(member, "preferredThemeNames", new String[] {"조용함", "로맨틱"});
+
+    when(memberRepository.findByIdForUpdate(memberId)).thenReturn(Optional.of(member));
+
+    when(signupService.isNicknameAvailable("새닉네임")).thenReturn(true);
+
+    MemberProfileCommand command = new MemberProfileCommand("새닉네임", null, null);
+
+    // When
+    MemberProfileDetailsResult result = service.updateProfile(memberId, command);
+
+    // Then
+    assertThat(result.preferredThemes()).containsExactly("조용함", "로맨틱");
+
+    verify(courseQueryService, never()).validateThemes(any());
+
+    verify(memberRepository, never())
+        .updatePreferredThemes(anyString(), anyString(), any(LocalDateTime.class));
   }
 }

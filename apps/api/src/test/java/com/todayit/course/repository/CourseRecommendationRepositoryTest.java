@@ -9,6 +9,7 @@ import com.todayit.course.entity.CourseVisibility;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class CourseRecommendationRepositoryTest {
   @Autowired private CourseRecommendationRepository recommendations;
   @Autowired private CourseRepository courses;
+  @Autowired private CourseMemberLikeRepository likes;
   @Autowired private EntityManager entities;
   @Autowired private JdbcTemplate jdbc;
   private final LocalDateTime now = LocalDateTime.of(2026, 11, 26, 12, 0);
@@ -76,6 +78,26 @@ class CourseRecommendationRepositoryTest {
     assertThat(recentHistory)
         .extracting(Course::getCourseId)
         .containsExactly(visible.getCourseId());
+  }
+
+  @Test
+  @DisplayName("지정된 코스 목록 중 요청 회원이 좋아요한 코스 식별자만 일괄 조회한다")
+  void findsLikedCourseIdsForMember() {
+    // given
+    Course likedByMe = save(CourseStatus.ACTIVE, CourseVisibility.PUBLIC);
+    Course likedByOther = save(CourseStatus.ACTIVE, CourseVisibility.PUBLIC);
+    Course notLiked = save(CourseStatus.ACTIVE, CourseVisibility.PUBLIC);
+    like(likedByMe, "me", now);
+    like(likedByOther, "other", now);
+
+    // when
+    Set<Integer> likedCourseIds =
+        likes.findLikedCourseIds(
+            "me",
+            List.of(likedByMe.getCourseId(), likedByOther.getCourseId(), notLiked.getCourseId()));
+
+    // then
+    assertThat(likedCourseIds).containsExactly(likedByMe.getCourseId());
   }
 
   private Course save(CourseStatus status, CourseVisibility visibility) {

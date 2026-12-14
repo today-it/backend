@@ -5,7 +5,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,6 +16,7 @@ import com.todayit.common.exception.GlobalExceptionHandler;
 import com.todayit.member.dto.request.EmailVerificationConfirmRequest;
 import com.todayit.member.dto.request.EmailVerificationRequest;
 import com.todayit.member.dto.request.LoginRequest;
+import com.todayit.member.dto.request.PasswordResetRequest;
 import com.todayit.member.dto.request.SignupRequest;
 import com.todayit.member.entity.EmailVerificationPurpose;
 import com.todayit.member.entity.Member;
@@ -24,8 +27,9 @@ import com.todayit.member.exception.MemberErrorCode;
 import com.todayit.member.service.EmailVerificationService;
 import com.todayit.member.service.GoogleLoginService;
 import com.todayit.member.service.KakaoLoginService;
-import com.todayit.member.service.LoginFacade;
+import com.todayit.member.service.LoginRequestService;
 import com.todayit.member.service.LogoutService;
+import com.todayit.member.service.PasswordResetService;
 import com.todayit.member.service.SignupFacade;
 import com.todayit.member.service.SignupService;
 import com.todayit.member.service.TokenRefreshService;
@@ -53,7 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
 
-  @Mock private LoginFacade loginFacade;
+  @Mock private LoginRequestService loginRequestService;
 
   @Mock private LogoutService logoutService;
 
@@ -69,6 +73,8 @@ class AuthControllerTest {
 
   @Mock private SignupFacade signupFacade;
 
+  @Mock private PasswordResetService passwordResetService;
+
   private MockMvc mockMvc;
   private ObjectMapper objectMapper;
 
@@ -76,14 +82,15 @@ class AuthControllerTest {
   void setUp() {
     AuthController authController =
         new AuthController(
-            loginFacade,
+            loginRequestService,
             logoutService,
             signupService,
             emailVerificationService,
             tokenRefreshService,
             googleLoginService,
             kakaoLoginService,
-            signupFacade);
+            signupFacade,
+            passwordResetService);
 
     mockMvc =
         MockMvcBuilders.standaloneSetup(authController)
@@ -103,7 +110,7 @@ class AuthControllerTest {
 
     LoginResult result = new LoginResult(member, "access-token", "refresh-token", 1800L);
 
-    when(loginFacade.login(any())).thenReturn(result);
+    when(loginRequestService.login(any())).thenReturn(result);
 
     // When
     ResultActions response =
@@ -125,7 +132,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.data.member.roles[0]").value("DEV"))
         .andExpect(jsonPath("$.data.member.roles[1]").value("USER"));
 
-    verify(loginFacade).login(any());
+    verify(loginRequestService).login(any());
   }
 
   @Test
@@ -134,7 +141,7 @@ class AuthControllerTest {
     // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
-    when(loginFacade.login(any())).thenThrow(new LoginFailedException(3));
+    when(loginRequestService.login(any())).thenThrow(new LoginFailedException(3));
 
     // When
     ResultActions response =
@@ -158,7 +165,7 @@ class AuthControllerTest {
     // Given
     LoginRequest request = new LoginRequest("test@test.com", "wrong-password");
 
-    when(loginFacade.login(any())).thenThrow(new LoginLockedException());
+    when(loginRequestService.login(any())).thenThrow(new LoginLockedException());
 
     // When
     ResultActions response =
@@ -195,10 +202,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": "refresh-token"
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": "refresh-token"
+                                                    }
+                                                    """));
 
     // Then
     response.andExpect(status().isNoContent());
@@ -226,7 +233,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("이메일은 필수입니다."));
 
-    verify(loginFacade, never()).login(any());
+    verify(loginRequestService, never()).login(any());
   }
 
   @Test
@@ -246,10 +253,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": ""
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": ""
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -385,7 +392,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications")
+            post("/api/v1/auth/emails/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -421,7 +428,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications/confirm")
+            post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -453,10 +460,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": "refresh-token"
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": "refresh-token"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -479,10 +486,10 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "refreshToken": ""
-                                    }
-                                    """));
+                                                    {
+                                                      "refreshToken": ""
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -545,7 +552,7 @@ class AuthControllerTest {
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
         .andExpect(jsonPath("$.message").value("비밀번호는 UTF-8 기준 72바이트 이하로 입력해 주세요."));
 
-    verify(loginFacade, never()).login(any());
+    verify(loginRequestService, never()).login(any());
   }
 
   @Test
@@ -559,7 +566,7 @@ class AuthControllerTest {
     // When
     ResultActions response =
         mockMvc.perform(
-            post("/api/v1/auth/email-verifications/confirm")
+            post("/api/v1/auth/emails/verification/confirm")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)));
 
@@ -606,7 +613,7 @@ class AuthControllerTest {
 
     mockMvc
         .perform(
-            post("/api/v1/auth/email-verifications")
+            post("/api/v1/auth/emails/verification")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isBadRequest())
@@ -632,11 +639,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "google-code",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "google-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -674,11 +681,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "google-code",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "google-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -707,11 +714,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "",
-                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "",
+                                                      "redirectUri": "http://localhost:3000/oauth/google/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -783,11 +790,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -822,11 +829,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -854,11 +861,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -886,11 +893,11 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "invalid-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "invalid-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
@@ -916,16 +923,139 @@ class AuthControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                    {
-                                      "authorizationCode": "kakao-code",
-                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
-                                    }
-                                    """));
+                                                    {
+                                                      "authorizationCode": "kakao-code",
+                                                      "redirectUri": "http://localhost:3000/oauth/kakao/callback"
+                                                    }
+                                                    """));
 
     // Then
     response
         .andExpect(status().isInternalServerError())
         .andExpect(jsonPath("$.success").value(false))
         .andExpect(jsonPath("$.code").value("KAKAO_AUTH_SERVER_ERROR"));
+  }
+
+  @Test
+  @DisplayName("비밀번호 재설정에 성공하면 204를 반환한다")
+  void resetsPasswordSuccessfully() throws Exception {
+    // Given
+    PasswordResetRequest request = new PasswordResetRequest("reset-token", "NewPassword123!");
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            patch("/api/v1/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response.andExpect(status().isNoContent()).andExpect(content().string(""));
+
+    verify(passwordResetService).resetPassword("reset-token", "NewPassword123!");
+  }
+
+  @Test
+  @DisplayName("재설정 토큰이 없으면 400을 반환한다")
+  void rejectsMissingResetToken() throws Exception {
+    // Given
+    PasswordResetRequest request = new PasswordResetRequest(null, "NewPassword123!");
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            patch("/api/v1/auth/password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+    verify(passwordResetService, never()).resetPassword(any(), any());
+  }
+
+  @Test
+  @DisplayName("PASSWORD_RESET 인증 성공 시 resetToken을 반환한다")
+  void returnsResetTokenAfterVerification() throws Exception {
+    // Given
+    EmailVerificationConfirmRequest request =
+        new EmailVerificationConfirmRequest(
+            "test@test.com", "123456", EmailVerificationPurpose.PASSWORD_RESET);
+
+    when(passwordResetService.confirmVerificationCode("test@test.com", "123456"))
+        .thenReturn(EmailVerificationConfirmResult.verified("reset-token"));
+
+    when(emailVerificationService.getVerificationTokenExpirationSeconds()).thenReturn(1800L);
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/auth/emails/verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.resetToken").value("reset-token"))
+        .andExpect(jsonPath("$.data.verificationToken").doesNotExist())
+        .andExpect(jsonPath("$.data.expiresIn").value(1800));
+
+    verify(passwordResetService).confirmVerificationCode("test@test.com", "123456");
+    verify(emailVerificationService, never()).confirmCode(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("이메일이 100자를 초과하면 인증번호 확인을 거부한다")
+  void rejectsVerificationConfirmEmailExceeding100Characters() throws Exception {
+    // Given
+    EmailVerificationConfirmRequest request =
+        new EmailVerificationConfirmRequest(
+            "a".repeat(101) + "@test.com", "123456", EmailVerificationPurpose.SIGNUP);
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/auth/emails/verification/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.message").value("이메일은 100자 이하로 입력해 주세요."));
+
+    // 입력값 검증에서 거부하므로 인증번호 검증 서비스는 호출하지 않음
+    verify(emailVerificationService, never()).confirmCode(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("동일 이메일의 로그인 요청이 진행 중이면 409를 반환한다")
+  void returnsConflictWhenLoginIsInProgress() throws Exception {
+    // Given
+    LoginRequest request = new LoginRequest("test@test.com", "password");
+
+    when(loginRequestService.login(any()))
+        .thenThrow(new BusinessException(MemberErrorCode.LOGIN_IN_PROGRESS));
+
+    // When
+    ResultActions response =
+        mockMvc.perform(
+            post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+    // Then
+    response
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("LOGIN_IN_PROGRESS"))
+        .andExpect(jsonPath("$.message").value("로그인 요청을 처리 중입니다. 잠시 후 다시 시도해 주세요."))
+        .andExpect(jsonPath("$.failureCount").doesNotExist())
+        .andExpect(jsonPath("$.maxFailureCount").doesNotExist());
   }
 }

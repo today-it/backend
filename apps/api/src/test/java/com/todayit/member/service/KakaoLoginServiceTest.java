@@ -190,6 +190,8 @@ class KakaoLoginServiceTest {
 
     when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of());
 
+    when(memberRepository.existsByIdAndActiveTrue("member-1")).thenReturn(true);
+
     // When
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> service.login("code", "redirect-uri"));
@@ -238,5 +240,37 @@ class KakaoLoginServiceTest {
     assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTH_SERVER_ERROR);
 
     verifyNoInteractions(memberRepository);
+  }
+
+  @Test
+  @DisplayName("Kakao 로그인 토큰 발급 직전 탈퇴하면 인증 실패 오류를 반환한다")
+  void rejectsLoginWhenMemberWithdrawsBeforeTokenIssuance() {
+    // Given
+    KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
+
+    when(kakaoOAuthClient.exchangeCode("code", "redirect-uri")).thenReturn("kakao-access-token");
+
+    when(kakaoOAuthClient.getUserInfo("kakao-access-token")).thenReturn(identity);
+
+    when(memberRepository.findByProviderAndProviderUserId(MemberProvider.KAKAO, "123456789"))
+        .thenReturn(Optional.of(member));
+
+    when(member.isActive()).thenReturn(true);
+    when(member.getId()).thenReturn("member-1");
+    when(member.getNickname()).thenReturn("테스트");
+
+    when(memberRepository.findRoleNamesByMemberId("member-1")).thenReturn(List.of("USER"));
+
+    when(loginFacade.issueTokens(any(MemberLoginResult.class)))
+        .thenThrow(new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND));
+
+    // When
+    BusinessException exception =
+        assertThrows(BusinessException.class, () -> service.login("code", "redirect-uri"));
+
+    // Then
+    assertThat(exception.getErrorCode()).isEqualTo(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
+
+    verify(kakaoSignupTokenService, never()).issue(any());
   }
 }

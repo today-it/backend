@@ -7,6 +7,7 @@ import com.todayit.course.repository.CourseRecommendationRepository;
 import com.todayit.course.repository.CourseRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -106,5 +107,19 @@ public class CourseRecommendationQueryService {
    */
   public List<Object[]> countLikes(List<Integer> courseIds) {
     return courseIds.isEmpty() ? List.of() : likes.countByCourseIds(courseIds);
+  }
+
+  /**
+   * 추천 카드에 표시할 회원의 코스별 좋아요 여부를 일괄 조회한다.
+   *
+   * @param memberId 요청 회원 식별자
+   * @param courseIds 코스 식별자 목록
+   * @return 좋아요한 코스 식별자 집합
+   */
+  public Set<Integer> findLikedCourseIds(String memberId, List<Integer> courseIds) {
+    if (memberId == null || courseIds.isEmpty()) {
+      return Set.of();
+    }
+    return likes.findLikedCourseIds(memberId, courseIds);
   }
 }

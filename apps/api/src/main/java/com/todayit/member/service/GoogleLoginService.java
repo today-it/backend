@@ -95,8 +95,12 @@ public class GoogleLoginService {
     // 기존 Google 회원에게 부여된 권한 목록 조회
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
-    // 유효한 권한이 없다면 로그인 토큰을 발급하지 않음
     if (roles.isEmpty()) {
+      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
+      if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
+      }
+
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -105,7 +109,18 @@ public class GoogleLoginService {
         new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
 
     // LOCAL 로그인과 동일한 방식으로 Access Token 및 Refresh Token 발급
-    LoginResult loginResult = loginFacade.issueTokens(authenticatedMember);
+    LoginResult loginResult;
+
+    try {
+      loginResult = loginFacade.issueTokens(authenticatedMember);
+    } catch (BusinessException exception) {
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Google 인증 실패 응답으로 처리합니다.
+      if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
+        throw new BusinessException(MemberErrorCode.GOOGLE_AUTHENTICATION_FAILED);
+      }
+
+      throw exception;
+    }
 
     // 기존 회원은 별도 회원가입 없이 Today-it에 로그인
     return GoogleLoginResult.existingMember(loginResult);
@@ -117,7 +132,7 @@ public class GoogleLoginService {
    * @param exception Google OAuth 연동 오류
    * @return Today-it 비즈니스 예외
    */
-  private BusinessException convertGoogleError(GoogleOAuthException exception) {
+  static BusinessException convertGoogleError(GoogleOAuthException exception) {
     GoogleOAuthException.Reason reason = exception.getReason();
 
     // Google 인증 서버 장애인 경우 서버 오류로 변환

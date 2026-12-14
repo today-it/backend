@@ -495,4 +495,24 @@ class PlaceQueryServiceTest {
     // then
     assertThat(exists).isFalse();
   }
+
+  @Test
+  @DisplayName("장소 식별자로 등록된 지역 식별자 목록을 조회한다")
+  void findsRegionIdsByPlaceId() {
+    // given
+    when(placeRepository.findRegionIdsByPlaceId(10)).thenReturn(List.of(100, 101));
+    PlaceQueryService service =
+        new PlaceQueryService(
+            placeMemberLikeRepository,
+            placeRepository,
+            placeImageRepository,
+            placeScrapRepository,
+            regionPlaceQueryService);
+
+    // when
+    List<Integer> regionIds = service.findRegionIdsByPlaceId(10);
+
+    // then
+    assertThat(regionIds).containsExactly(100, 101);
+  }
 }

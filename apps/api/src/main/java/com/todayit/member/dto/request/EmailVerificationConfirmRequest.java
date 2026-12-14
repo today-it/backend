@@ -16,6 +16,7 @@ public record EmailVerificationConfirmRequest(
     @Schema(
             description = "인증번호를 발급받은 이메일입니다.",
             example = "user@example.com",
+            maxLength = 100,
             requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
     @Schema(
@@ -24,7 +25,7 @@ public record EmailVerificationConfirmRequest(
             requiredMode = Schema.RequiredMode.REQUIRED)
         String verificationCode,
     @Schema(
-            description = "이메일 인증 목적입니다. 현재 SIGNUP만 지원합니다.",
+            description = "이메일 인증 목적입니다. SIGNUP 또는 PASSWORD_RESET을 사용합니다.",
             example = "SIGNUP",
             requiredMode = Schema.RequiredMode.REQUIRED)
         EmailVerificationPurpose purpose) {
@@ -32,11 +33,15 @@ public record EmailVerificationConfirmRequest(
   /**
    * 이메일 인증번호 확인에 필요한 입력값을 검증합니다.
    *
-   * @throws InvalidRequestException 필수 입력값이 없는 경우
+   * @throws InvalidRequestException 필수 입력값이 없거나 이메일 길이 또는 인증번호 형식이 잘못된 경우
    */
   public void validate() {
     if (email == null || email.isBlank()) {
       throw new InvalidRequestException("이메일은 필수입니다.");
+    }
+
+    if (email.length() > 100) {
+      throw new InvalidRequestException("이메일은 100자 이하로 입력해 주세요.");
     }
 
     if (verificationCode == null || verificationCode.isBlank()) {

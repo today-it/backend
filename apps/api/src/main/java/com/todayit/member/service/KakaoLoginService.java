@@ -99,8 +99,12 @@ public class KakaoLoginService {
     // 기존 Kakao 회원의 권한 조회
     List<String> roles = memberRepository.findRoleNamesByMemberId(member.getId());
 
-    // 권한 정보가 없는 회원에게는 로그인 토큰을 발급하지 않음
     if (roles.isEmpty()) {
+      // 회원 조회 이후 탈퇴가 완료되어 권한이 제거된 경우입니다.
+      if (!memberRepository.existsByIdAndActiveTrue(member.getId())) {
+        throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
+      }
+
       throw new IllegalStateException("회원 권한 정보가 없습니다.");
     }
 
@@ -109,7 +113,18 @@ public class KakaoLoginService {
         new MemberLoginResult(member.getId(), member.getNickname(), false, roles);
 
     // 기존 LOCAL 및 GOOGLE 로그인과 동일하게 토큰 발급
-    LoginResult loginResult = loginFacade.issueTokens(authenticatedMember);
+    LoginResult loginResult;
+
+    try {
+      loginResult = loginFacade.issueTokens(authenticatedMember);
+    } catch (BusinessException exception) {
+      // 토큰 발급 직전에 탈퇴한 회원도 기존 Kakao 인증 실패 응답으로 처리합니다.
+      if (exception.getErrorCode() == MemberErrorCode.MEMBER_NOT_FOUND) {
+        throw new BusinessException(MemberErrorCode.KAKAO_AUTHENTICATION_FAILED);
+      }
+
+      throw exception;
+    }
 
     return KakaoLoginResult.existingMember(loginResult);
   }
@@ -120,7 +135,7 @@ public class KakaoLoginService {
    * @param exception Kakao OAuth 연동 오류
    * @return Today-it 비즈니스 예외
    */
-  private BusinessException convertKakaoError(KakaoOAuthException exception) {
+  static BusinessException convertKakaoError(KakaoOAuthException exception) {
     KakaoOAuthException.Reason reason = exception.getReason();
 
     // Kakao 인증 서버 장애 또는 외부 API 요청 거부

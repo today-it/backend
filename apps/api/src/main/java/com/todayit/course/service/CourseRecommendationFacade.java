@@ -5,6 +5,7 @@ import com.todayit.common.exception.InvalidRequestException;
 import com.todayit.course.entity.Course;
 import com.todayit.course.entity.CoursePlace;
 import com.todayit.course.service.command.CourseRecommendationCommand;
+import com.todayit.course.service.model.CourseCardPlaceResult;
 import com.todayit.course.service.model.CoursePlaceItem;
 import com.todayit.course.service.model.CoursePlaceRegion;
 import com.todayit.course.service.model.CourseRecommendationProfile;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -91,7 +93,8 @@ public class CourseRecommendationFacade {
   /**
    * 공개·확정 코스를 회원별 추천 순서로 반환합니다.
    *
-   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 검증된 시간 저장 기능이 연결되기 전에는 시간 상한 요청의 모든 코스를 미확인으로 제외합니다.
+   * <p>최근 활동은 30일, 인기는 14일을 사용합니다. 시간 상한 요청은 저장된 총 예상시간({@code estimatedTotalMinutes}) 중 미만료 값만
+   * 대상으로 필터링합니다.
    *
    * @param memberId 인증된 회원 식별자
    * @param command 검증된 필터
@@ -104,10 +107,6 @@ public class CourseRecommendationFacade {
       String memberId, CourseRecommendationCommand command) {
     CourseRecommendationProfile profile = members.getRecommendationProfile(memberId);
     recommendations.validateThemes(command.themes());
-    if (command.durationMinutes() != null) {
-      LOG.info("추천 코스 조회 완료: 예상시간 미확인으로 시간 필터 결과 없음");
-      return List.of();
-    }
     LocalDateTime now = LocalDateTime.now(clock);
     List<Course> candidates = recommendations.findCandidates();
     if (candidates.isEmpty()) {
@@ -145,6 +144,13 @@ public class CourseRecommendationFacade {
     for (Course course : candidates) {
       Set<String> themes = themeNames(course);
       if (command.transport() != null && command.transport() != course.getTransport()) {
+        continue;
+      }
+      if (command.durationMinutes() != null
+          && (course.getEstimatedTotalMinutes() == null
+              || course.getTimeExpiresAt() == null
+              || now.isAfter(course.getTimeExpiresAt())
+              || course.getEstimatedTotalMinutes() > command.durationMinutes())) {
         continue;
       }
       if (!command.themes().isEmpty() && command.themes().stream().noneMatch(themes::contains)) {
@@ -200,39 +206,70 @@ public class CourseRecommendationFacade {
       return List.of();
     }
     Map<Integer, Long> likeCounts = counts(recommendations.countLikes(rankedIds));
+    Set<Integer> likedCourseIds = recommendations.findLikedCourseIds(memberId, rankedIds);
     Map<Integer, CoursePlaceItem> placeDetails = places.findPlacesByIds(placeIds);
     List<RecommendedCourseResult> results =
-        rankedIds.stream().map(id -> toCard(byId.get(id), placeDetails, likeCounts)).toList();
+        rankedIds.stream()
+            .map(id -> toCard(byId.get(id), placeDetails, likeCounts, likedCourseIds, now))
+            .toList();
     LOG.info("추천 코스 조회 완료: 후보 {}건, 결과 {}건", candidates.size(), results.size());
     return results;
   }
 
   /**
-   * 추천 코스에 첫 방문 장소의 이미지와 좋아요 수를 채우며, 이미지를 찾을 수 없으면 빈 값으로 둔다.
+   * 추천 코스에 방문 순서대로 정렬된 장소 요약 목록, 미만료 예상 소요시간, 좋아요 수를 채운다.
    *
    * @param course 카드로 표시할 추천 코스
    * @param details 장소 식별자별 조회 결과
    * @param likeCounts 코스 식별자별 좋아요 수
+   * @param likedCourseIds 요청 회원이 좋아요한 코스 식별자 집합
+   * @param now 예상시간 만료 여부를 판단하는 기준 시각
    * @return 사용자에게 표시할 추천 코스 카드
    */
   private RecommendedCourseResult toCard(
-      Course course, Map<Integer, CoursePlaceItem> details, Map<Integer, Long> likeCounts) {
-    CoursePlaceItem first =
+      Course course,
+      Map<Integer, CoursePlaceItem> details,
+      Map<Integer, Long> likeCounts,
+      Set<Integer> likedCourseIds,
+      LocalDateTime now) {
+    List<CourseCardPlaceResult> cardPlaces =
         course.getCoursePlaces().stream()
-            .min(Comparator.comparingInt(CoursePlace::getOrder))
-            .map(p -> details.get(p.getPlaceId()))
-            .orElse(null);
+            .sorted(Comparator.comparingInt(CoursePlace::getOrder))
+            .map(
+                p -> {
+                  CoursePlaceItem item = details.get(p.getPlaceId());
+                  if (item == null) {
+                    return null;
+                  }
+                  String imageUrl =
+                      item.imageUrl() != null && !item.imageUrl().isBlank()
+                          ? item.imageUrl()
+                          : null;
+                  return new CourseCardPlaceResult(
+                      p.getOrder(), item.placeId(), item.name(), item.category(), imageUrl);
+                })
+            .filter(Objects::nonNull)
+            .toList();
+    Integer durationMinutes =
+        course.getEstimatedTotalMinutes() != null
+                && course.getTimeExpiresAt() != null
+                && !now.isAfter(course.getTimeExpiresAt())
+            ? course.getEstimatedTotalMinutes()
+            : null;
     return new RecommendedCourseResult(
         course.getCourseId(),
         course.getTitle(),
         course.getCourseSummary(),
-        first == null ? null : first.imageUrl(),
+        cardPlaces,
         regionQueryService.getRegionSummary(
             course.getRegions().stream().map(r -> r.getRegionId()).toList()),
         themeNames(course).stream().sorted().toList(),
+        durationMinutes,
         course.getTransport(),
         course.getCoursePlaces().size(),
         likeCounts.getOrDefault(course.getCourseId(), 0L),
+        likedCourseIds.contains(course.getCourseId()),
+        course.getCreatedAt(),
         course.getUpdatedAt());
   }
 
