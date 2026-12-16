@@ -30,11 +30,22 @@ fi
 exec 8>"$app_dir/.worker-deploy.lock"
 flock -n 8 || exit 0
 "${compose[@]}" config --quiet
+config_hash_line="$("${compose[@]}" config --hash data-worker)"
+read -r service config_hash <<<"$config_hash_line"
+if [[ "$service" != data-worker || -z "$config_hash" ]]; then
+  log "워커 Compose 설정 해시를 확인할 수 없습니다."
+  exit 1
+fi
 "${compose[@]}" pull data-worker
 candidate="$(docker image inspect --format '{{.Id}}' "$image")"
 [[ -n "$candidate" ]] || exit 1
-if [[ -f "$failed_image_file" && "$(<"$failed_image_file")" == "$candidate" ]]; then
-  log "이전 기동 실패 이미지의 재배포를 보류합니다."
+deployment="$candidate $config_hash"
+failed_deployment=""
+if [[ -f "$failed_image_file" ]]; then
+  failed_deployment="$(<"$failed_image_file")"
+fi
+if [[ "$failed_deployment" == "$deployment" ]]; then
+  log "이전 기동 실패와 같은 이미지 및 설정의 재배포를 보류합니다."
   exit 0
 fi
 
@@ -44,13 +55,15 @@ flock -n 9 || exit 0
 current="$("${compose[@]}" ps --all --quiet data-worker)"
 previous=""
 if [[ -n "$current" ]]; then
-  previous="$(docker inspect --format '{{.Image}}' "$current")"
-  if [[ -f "$failed_image_file" && "$(<"$failed_image_file")" == "$previous" ]]; then
-    previous=""
-  fi
-  if [[ "$previous" == "$candidate" ]]; then
-    log "동일한 이미지이므로 워커를 유지합니다."
+  current_info="$(docker inspect --format '{{.Image}} {{.State.Status}} {{index .Config.Labels "com.docker.compose.config-hash"}}' "$current")"
+  read -r previous current_status current_hash <<<"$current_info"
+  if [[ "$previous" == "$candidate" && "$current_status" == running && "$current_hash" == "$config_hash" ]]; then
+    log "같은 이미지와 설정으로 실행 중인 워커를 유지합니다."
     exit 0
+  fi
+  # 같은 이미지로는 변경 전 설정을 복구할 수 없다.
+  if [[ "$previous" == "$candidate" || "$failed_deployment" == "$previous $current_hash" ]]; then
+    previous=""
   fi
 fi
 api="$("${compose[@]}" ps --quiet api)"
@@ -131,8 +144,8 @@ if [[ -n "$previous" ]]; then
     exit 1
   fi
 else
-  log "최초 배포에 실패하여 워커를 중지합니다."
+  log "복구할 이전 이미지가 없어 워커를 중지합니다."
   "${compose[@]}" rm --stop --force data-worker
 fi
-printf '%s\n' "$candidate" >"$failed_image_file"
+printf '%s\n' "$deployment" >"$failed_image_file"
 exit 1
