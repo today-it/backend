@@ -96,6 +96,28 @@ class PlaceProviderSchedulePostgresTest {
   }
 
   @Test
+  @DisplayName("이전 TourAPI 워커가 공급원을 생략해도 작업 이력을 저장한다")
+  void storesLegacyTourApiJobHistory() {
+    // given
+    String jobType = "COLLECT_AND_INGEST";
+
+    // when
+    Long runId =
+        jdbc.queryForObject(
+            "INSERT INTO place_job_run (job_type) VALUES (?) RETURNING place_job_run_id",
+            Long.class,
+            jobType);
+
+    // then
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT provider FROM place_job_run WHERE place_job_run_id = ?",
+                String.class,
+                runId))
+        .isEqualTo("TOUR_API");
+  }
+
+  @Test
   @DisplayName("TourAPI 없이 두 공급원을 순서대로 수집하고 다음 실행에서는 변경된 장소만 반영한다")
   void ingestsOnlyChangedPlaces() {
     // given
